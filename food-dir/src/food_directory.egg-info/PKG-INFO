@@ -1,0 +1,173 @@
+Metadata-Version: 2.4
+Name: food-directory
+Version: 0.1.0
+Summary: Google Places-first food and hospitality directory extractor
+Requires-Python: >=3.11
+Description-Content-Type: text/markdown
+Requires-Dist: httpx<1,>=0.27
+Requires-Dist: pydantic<3,>=2.7
+Requires-Dist: tenacity<10,>=9
+Requires-Dist: python-dotenv<2,>=1.0
+Requires-Dist: beautifulsoup4<5,>=4.12
+Requires-Dist: typer<1,>=0.12
+Requires-Dist: rich<14,>=13.7
+Requires-Dist: supabase<3,>=2.0
+Provides-Extra: test
+Requires-Dist: pytest<9,>=8; extra == "test"
+Requires-Dist: respx<1,>=0.21; extra == "test"
+
+# Food Directory
+
+A production-oriented Python wrapper for extracting restaurants, cafes, bars, bakeries, eats, buffet places and breakfast/brunch places for a city.
+
+## Sources
+
+Google Places API (New) is the canonical source for listings, Google rating/review count, contact data, place types, reviews and review summaries. External enrichment is deliberately separated so you can add permitted sources for email addresses, delivery platforms and offers without coupling them to Google.
+
+## What it returns
+
+Each place is normalized to:
+
+- name/category/cuisine types
+- address/phone/website/email
+- delivery availability and platforms
+- buffet/offers information
+- Google Maps URL/place ID
+- Google rating and review count
+- highest 3, lowest 3 and newest 3 available reviews
+- `overview_review`
+- review sample statistics
+- source metadata
+
+### Review semantics
+
+`google_rating` and `review_count` are Google's aggregate values. `analyzed_average` is the arithmetic mean of the reviews actually returned to the application. It must not be interpreted as the average of every Google review when the API has returned only a subset.
+
+`overview_review` is a qualitative synthesis of the available review sample and Google's `reviewSummary` when present.
+
+## Setup
+
+1. Create/enable a Google Maps Platform project and Places API (New).
+2. Enable billing and create an API key.
+3. Restrict the key to the APIs/IPs appropriate for your deployment.
+4. Copy `.env.example` to `.env` and set `GOOGLE_MAPS_API_KEY`.
+5. Install:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -e '.[test]'
+```
+
+Windows PowerShell:
+
+```powershell
+.venv\Scripts\Activate.ps1
+pip install -e '.[test]'
+```
+
+## CLI
+
+```bash
+food-directory Munich --format json --output outputs/munich.json
+food-directory Munich --format csv --output outputs/munich.csv
+food-directory Munich --format sqlite --output outputs/munich.db
+```
+
+Useful options:
+
+```bash
+food-directory Munich \
+  --categories restaurant,cafe,bar,bakery,eats,buffet,breakfast \
+  --max-results 60 \
+  --format json \
+  --output outputs/munich.json
+```
+
+## Python
+
+```python
+from food_directory.config import Settings
+from food_directory.google_places import GooglePlacesClient
+from food_directory.extractor import FoodDirectoryExtractor
+from food_directory.enrichment import CompositeEnricher
+
+settings = Settings.from_env()
+google = GooglePlacesClient(settings)
+enricher = CompositeEnricher([])
+extractor = FoodDirectoryExtractor(google, enricher, settings)
+
+places = extractor.extract("Munich")
+
+for place in places:
+    print(place.name, place.google.rating, place.overview_review)
+```
+
+## Architecture
+
+```text
+city
+  |
+  v
+category queries
+  |
+  v
+Google Text Search (New)
+  |
+  +--> place IDs / basic listing
+  |
+  v
+Google Place Details (New)
+  |
+  +--> contact / types / rating / reviews / reviewSummary / delivery
+  |
+  v
+normalization + deduplication
+  |
+  +--> enrichment adapters (email / delivery platform / offers)
+  |
+  v
+review analyzer
+  |
+  +--> highest 3
+  +--> lowest 3
+  +--> newest 3
+  +--> overview_review
+  |
+  v
+JSON / CSV / SQLite
+```
+
+## Enrichment
+
+The package does not scrape delivery services or Google Maps pages. Implement `Enricher` adapters against sources whose terms permit the intended use. The default implementation can use the business website for publicly published contact/offer information, but it does not guess email addresses.
+
+## Cost control
+
+Google Places uses field masks and charges according to the highest SKU represented by requested fields. This project keeps search and details masks explicit. Reviews, review summaries and delivery are higher-tier fields, so they are requested only in the detail phase for unique places.
+
+For very large cities, reduce `--max-results`, reduce category queries, cache results, and process cities in batches.
+
+## Compliance
+
+Review text and place data are third-party data. Check current Google Maps Platform terms, attribution requirements, storage/display restrictions, privacy requirements, and the terms of every enrichment provider before production deployment. The project stores source URLs and attribution-related URLs so the consuming application can display them appropriately.
+
+## Tests
+
+```bash
+pytest -q
+```
+
+## License
+
+Choose a license appropriate to your deployment. No license is asserted for Google data returned by the API.
+
+## Supabase upload
+
+See [`docs/SUPABASE.md`](docs/SUPABASE.md). Run `supabase_schema.sql` in the Supabase SQL Editor, configure `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`, then:
+
+```bash
+food-directory upload-supabase --input outputs/munich.json --city Munich
+```
+
+The upload is idempotent on `google_place_id`.

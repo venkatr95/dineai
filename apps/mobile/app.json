@@ -1,0 +1,56 @@
+{
+  "expo": {
+    "name": "DineAI",
+    "slug": "dineai",
+    "scheme": "dineai",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#FFF9F4",
+    "splash": {
+      "backgroundColor": "#321B35"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.dineai.mobile",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "DineAI uses your location to rank restaurants that are actually nearby.",
+        "NSMicrophoneUsageDescription": "Dictate a dining request with the keyboard microphone.",
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "app.dineai.mobile",
+      "adaptiveIcon": {
+        "backgroundColor": "#321B35"
+      },
+      "permissions": ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "POST_NOTIFICATIONS"]
+    },
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "DineAI uses your location to rank restaurants that are actually nearby."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#321B35"
+        }
+      ],
+      [
+        "@rnmapbox/maps",
+        {
+          "RNMapboxMapsVersion": "11.23.1"
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": ""
+      }
+    }
+  }
+}

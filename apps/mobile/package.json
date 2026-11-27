@@ -1,0 +1,44 @@
+{
+  "name": "@dineai/mobile",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.ts",
+  "scripts": {
+    "start": "expo start",
+    "start:dev": "expo start --dev-client",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
+    "prebuild": "expo prebuild",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit",
+    "test": "echo no tests"
+  },
+  "dependencies": {
+    "@dineai/config": "*",
+    "@dineai/ui": "*",
+    "@dineai/utils": "*",
+    "@rnmapbox/maps": "^10.3.7",
+    "@testing-library/react-native": "^14.1.0",
+    "expo": "~57.0.27",
+    "expo-constants": "~57.0.21",
+    "expo-dev-client": "^57.0.20",
+    "expo-localization": "^57.0.2",
+    "expo-location": "~57.0.20",
+    "expo-notifications": "~57.0.22",
+    "expo-secure-store": "~57.0.4",
+    "expo-status-bar": "~57.0.1",
+    "i18next": "^26.4.2",
+    "jest": "~29.7.0",
+    "jest-expo": "~57.0.5",
+    "react": "19.2.3",
+    "react-i18next": "^17.0.16",
+    "react-native": "0.86.3",
+    "react-native-webview": "^14.0.1",
+    "react-test-renderer": "19.2.3"
+  },
+  "devDependencies": {
+    "@react-native/assets-registry": "0.86.3",
+    "@types/react": "~19.2.4",
+    "typescript": "^7.0.2"
+  }
+}

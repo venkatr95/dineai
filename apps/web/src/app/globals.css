@@ -1,0 +1,349 @@
+@import "tailwindcss";
+
+@theme {
+  --color-plum: var(--plum);
+  --color-coral: var(--coral);
+  --color-ivory: var(--ivory);
+  --color-peach: var(--peach);
+  --color-ink: var(--ink);
+  --color-sage: var(--sage);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-heading: var(--heading);
+
+  --font-sans: var(--font-sans), Inter, system-ui, sans-serif;
+  --font-serif: var(--font-serif), Georgia, serif;
+
+  --shadow-card: 0 24px 60px -32px rgba(50, 27, 53, 0.45);
+}
+
+:root {
+  color-scheme: light;
+  --plum: #321b35;
+  --coral: #ff6b5f;
+  --ivory: #fff9f4;
+  --peach: #ffe7dc;
+  --ink: #211f22;
+  --sage: #7bae8a;
+  --muted: #6e6570;
+  --line: #eadfd6;
+  --surface: #ffffff;
+  --heading: #321b35;
+  --soft: #ffe7dc;
+  --glow: rgba(50, 27, 53, 0.35);
+}
+
+html.dark {
+  color-scheme: dark;
+  --ivory: #120e14;
+  --ink: #fff8f4;
+  --muted: #c4b6c0;
+  --line: #3c3144;
+  --surface: #261c2e;
+  --heading: #ffe7dc;
+  --soft: #3a2a44;
+  --glow: rgba(0, 0, 0, 0.45);
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not(.light) {
+    color-scheme: dark;
+    --ivory: #120e14;
+    --ink: #fff8f4;
+    --muted: #c4b6c0;
+    --line: #3c3144;
+    --surface: #261c2e;
+    --heading: #ffe7dc;
+    --soft: #3a2a44;
+    --glow: rgba(0, 0, 0, 0.45);
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(1100px 480px at 100% -12%, color-mix(in srgb, var(--coral) 22%, transparent), transparent 55%),
+    radial-gradient(820px 420px at -12% -8%, color-mix(in srgb, var(--plum) 16%, transparent), transparent 52%),
+    var(--ivory);
+  color: var(--ink);
+}
+
+::selection {
+  background: color-mix(in srgb, var(--coral) 45%, white);
+  color: var(--plum);
+}
+
+:focus-visible {
+  outline: 2px solid var(--coral);
+  outline-offset: 3px;
+}
+
+.skip-link {
+  position: absolute;
+  left: 1rem;
+  top: -4rem;
+  background: var(--plum);
+  color: #fff;
+  padding: 0.6rem 1rem;
+  border-radius: 999px;
+  z-index: 50;
+}
+
+.skip-link:focus {
+  top: 1rem;
+}
+
+.serif {
+  font-family: var(--font-serif), Georgia, serif;
+  font-weight: 400;
+  letter-spacing: -0.03em;
+}
+
+.card-rise {
+  animation: rise 0.55s ease both;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .card-rise {
+    animation: none;
+  }
+  button:hover:not(:disabled),
+  a.bg-coral:hover,
+  a.bg-plum:hover {
+    transform: none;
+  }
+}
+
+.composer {
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  border: 1px solid var(--line);
+  border-radius: 28px;
+  box-shadow: 0 30px 70px -36px var(--glow);
+  backdrop-filter: blur(10px);
+}
+
+.map-pin {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--coral);
+  border: 2px solid var(--ivory);
+  box-shadow: 0 6px 16px rgba(50, 27, 53, 0.3);
+  transform: translate(-50%, -50%);
+}
+
+button,
+a.bg-coral,
+a.bg-plum {
+  transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
+}
+
+button:hover:not(:disabled),
+a.bg-coral:hover,
+a.bg-plum:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.04);
+}
+
+button:active:not(:disabled),
+a.bg-coral:active,
+a.bg-plum:active {
+  transform: translateY(0);
+  filter: brightness(0.97);
+}
+
+input,
+textarea,
+select {
+  background-color: var(--surface);
+  color: var(--ink);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24'%3E%3Cpath stroke='%236e6570' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-position: right 1rem center;
+  background-repeat: no-repeat;
+  background-size: 1.2rem 1.2rem;
+  padding-right: 2.5rem;
+  cursor: pointer;
+}
+
+input:focus,
+textarea:focus,
+select:focus {
+  outline: none;
+  border-color: var(--coral);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--coral) 22%, transparent);
+}
+
+/* Cards and fields that use Tailwind white stay on the theme surface. Glass on plum (bg-white/10) is left alone. */
+html.dark .bg-white,
+html.dark .dark\:bg-white {
+  background-color: var(--surface);
+}
+
+html.dark .bg-white\/50,
+html.dark .bg-white\/70,
+html.dark .bg-white\/80,
+html.dark .bg-white\/90,
+html.dark .bg-white\/95 {
+  background-color: color-mix(in srgb, var(--surface) 86%, transparent);
+}
+
+html.dark .text-plum,
+html.dark .hover\:text-plum:hover {
+  color: var(--heading);
+}
+
+html.dark .bg-peach,
+html.dark .hover\:bg-peach:hover {
+  background-color: var(--soft);
+}
+
+/* Place-type tags. Colors come from the badge, not from text-plum, so dark mode does not flatten them. */
+.category-badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  background: var(--badge-bg);
+  color: var(--badge-fg);
+  pointer-events: none;
+}
+
+html.dark .category-badge {
+  background: var(--badge-bg-dark);
+  color: var(--badge-fg-dark);
+}
+
+html.dark .text-plum\/80 {
+  color: color-mix(in srgb, var(--heading) 82%, transparent);
+}
+
+html.dark .border-plum\/20 {
+  border-color: color-mix(in srgb, var(--heading) 32%, transparent);
+}
+
+html.dark .hover\:border-plum\/40:hover {
+  border-color: color-mix(in srgb, var(--heading) 48%, transparent);
+}
+
+html.dark select {
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24'%3E%3Cpath stroke='%23c4b6c0' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+html.dark ::selection {
+  background: color-mix(in srgb, var(--coral) 65%, #321b35);
+  color: #fff;
+}
+
+html.dark .bg-white.rounded-\[28px\],
+html.dark .bg-white.rounded-\[32px\],
+html.dark .bg-white.rounded-\[24px\],
+html.dark .bg-white.rounded-3xl,
+html.dark .bg-white.rounded-2xl {
+  box-shadow: 0 18px 40px -28px rgba(0, 0, 0, 0.7);
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not(.light) .bg-white {
+    background-color: var(--surface);
+  }
+  html:not(.light) .bg-white\/50,
+  html:not(.light) .bg-white\/70,
+  html:not(.light) .bg-white\/80,
+  html:not(.light) .bg-white\/90,
+  html:not(.light) .bg-white\/95 {
+    background-color: color-mix(in srgb, var(--surface) 86%, transparent);
+  }
+  html:not(.light) .text-plum,
+  html:not(.light) .hover\:text-plum:hover {
+    color: var(--heading);
+  }
+  html:not(.light) .bg-peach,
+  html:not(.light) .hover\:bg-peach:hover {
+    background-color: var(--soft);
+  }
+  html:not(.light) .category-badge {
+    background: var(--badge-bg-dark);
+    color: var(--badge-fg-dark);
+  }
+  html:not(.light) .text-plum\/80 {
+    color: color-mix(in srgb, var(--heading) 82%, transparent);
+  }
+  html:not(.light) .border-plum\/20 {
+    border-color: color-mix(in srgb, var(--heading) 32%, transparent);
+  }
+  html:not(.light) .hover\:border-plum\/40:hover {
+    border-color: color-mix(in srgb, var(--heading) 48%, transparent);
+  }
+  html:not(.light) select {
+    background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24'%3E%3Cpath stroke='%23c4b6c0' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  }
+  html:not(.light) ::selection {
+    background: color-mix(in srgb, var(--coral) 65%, #321b35);
+    color: #fff;
+  }
+}
+
+::placeholder {
+  color: color-mix(in srgb, var(--muted) 85%, transparent);
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--coral);
+}
+
+.map-wash {
+  background: #efe4da;
+}
+
+html.dark .map-wash {
+  background: #1c1622;
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not(.light) .map-wash {
+    background: #1c1622;
+  }
+}
+
+.bg-white.rounded-\[28px\],
+.bg-white.rounded-\[32px\],
+.bg-white.rounded-\[24px\],
+.bg-white.rounded-3xl,
+.bg-white.rounded-2xl {
+  box-shadow: 0 18px 44px -30px var(--glow);
+}

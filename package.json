@@ -1,0 +1,36 @@
+{
+  "name": "dineai",
+  "private": true,
+  "version": "1.0.0",
+  "packageManager": "npm@12.2.0",
+  "description": "DineAI — AI dining concierge for discovery, taste, and reservations.",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @dineai/web",
+    "dev:mobile": "npm run start -w @dineai/mobile",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "lint": "turbo run lint",
+    "seed": "tsx scripts/seed-supabase.ts",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@supabase/supabase-js": "^2.117.3",
+    "prettier": "^3.9.9",
+    "tsx": "^4.23.15",
+    "turbo": "^2.11.7"
+  },
+  "overrides": {
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "react-native": "0.86.3",
+    "uuid": "^11.0.0"
+  }
+}

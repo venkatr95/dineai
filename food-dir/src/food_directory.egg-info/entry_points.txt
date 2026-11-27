@@ -1,0 +1,3 @@
+[console_scripts]
+food-directory = food_directory.cli:app
+food-directory-refresh = food_directory.refresh:main

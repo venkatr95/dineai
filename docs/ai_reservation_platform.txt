@@ -1,0 +1,329 @@
+Yes. I would add this as a first-class reservation fallback feature, alongside direct booking.
+One important distinction: WhatsApp should be used through the restaurant's official/business contact channel or an authorized WhatsApp Business API provider. We should not scrape or automate messages to arbitrary personal numbers.
+New feature: AI Reservation Assistant
+The reservation flow becomes:
+Find restaurant → Check availability → Book directly OR contact restaurant → AI drafts message → User sends
+1. Find restaurant contact details
+For each restaurant, store:
+type RestaurantContact = {
+  restaurantId: string;
+  phone?: string;
+  whatsappNumber?: string;
+  email?: string;
+  website?: string;
+  contactSource?: string;
+  verifiedAt?: string;
+};
+
+The system should distinguish:
+- booking_available
+- whatsapp_available
+- email_available
+- phone_available
+Never invent a phone number or email address.
+2. WhatsApp reservation
+On the restaurant page:
+Reserve a table
+┌──────────────────────────────────────┐
+│ How would you like to reserve?       │
+│                                      │
+│ 🟢 Book online                       │
+│    Instant reservation               │
+│                                      │
+│ 💬 WhatsApp                          │
+│    Message the restaurant            │
+│                                      │
+│ ✉️ Email                             │
+│    Send a reservation request        │
+│                                      │
+│ ☎️ Call                              │
+│    +49 XXX XXXXX                     │
+└──────────────────────────────────────┘
+
+If WhatsApp is available:
+Message on WhatsApp
+The system prepares the reservation message.
+3. WhatsApp message draft
+The user should see and approve the message before it is sent.
+Example:
+Hello, I would like to make a reservation at your restaurant.
+Date: Saturday, 10 October
+Time: 19:30
+Guests: 2
+Name: Alex
+Could you please confirm whether a table is available?
+Thank you!
+
+For a special occasion:
+Hello, I'd like to make a reservation for 2 people on Saturday, 10 October at 19:30.
+This is for a birthday dinner. If possible, we would appreciate a quiet table.
+Name: Alex
+Could you please confirm availability?
+Thank you!
+
+AI should automatically generate this from the user's original request.
+For example:
+“Find me somewhere romantic tomorrow at 8 for two, preferably quiet.”
+
+becomes:
+Date: tomorrow
+Time: 20:00
+Guests: 2
+Occasion: romantic
+Preference: quiet
+
+Then generates the message.
+4. Email reservation
+This is important: the sender must be the user's email, not an admin/company email.
+The architecture should therefore not do:
+user → our server → restaurant
+From: reservations@dineai.com
+
+Instead, we should support:
+Option A — mailto
+For MVP:
+mailto:restaurant@example.com
+
+with:
+- user's email as sender
+- restaurant email as recipient
+- AI-generated subject/body
+The user's own email client opens and sends it.
+Option B — connected email account
+For a more advanced version, allow users to connect:
+- Gmail
+- Outlook
+Then the system can send from their authenticated account, subject to the provider's permissions.
+This gives us:
+User's Gmail
+      ↓
+Restaurant
+
+rather than:
+DineAI admin email
+      ↓
+Restaurant
+
+5. Email draft
+Example:
+To: restaurant's verified email
+Subject:
+Reservation request for 2 — Saturday, 10 October at 19:30
+
+Body:
+Dear [Restaurant Name],
+I would like to request a reservation for 2 people on Saturday, 10 October at 19:30.
+If possible, we would appreciate a quiet table.
+Name: Alex Smith
+Guests: 2
+Date: Saturday, 10 October
+Time: 19:30
+Please let me know if this is available.
+Many thanks,
+Alex Smith
+
+The user can edit everything before sending.
+6. User email profile
+Add to the user's profile:
+user_contact_preferences
+------------------------
+user_id
+reservation_name
+reservation_email
+reservation_phone
+default_party_size
+default_special_requests
+
+Critically:
+reservation_email
+must be the user's own email.
+It should not default to:
+admin@dineai.com
+
+or
+reservations@dineai.com
+
+The admin has no role in the user's reservation communication.
+7. WhatsApp API architecture
+I'd separate finding contact information from sending messages.
+Restaurant discovery
+        ↓
+Verified contact data
+        ↓
+WhatsApp Business number?
+        ↓
+AI generates draft
+        ↓
+User reviews
+        ↓
+WhatsApp Business API
+        ↓
+Restaurant
+
+For WhatsApp, we'd use an authorized WhatsApp Business API provider such as Meta's WhatsApp Business Platform or a supported provider.
+We should not silently send messages.
+User confirmation
+Before sending:
+Send this reservation request?
+
+To: Restaurant Name
+WhatsApp: +49 XXX XXXXX
+
+[message preview]
+
+☐ I confirm this message will be sent to the restaurant.
+
+       [ Cancel ]   [ Send request ]
+
+8. Reservation request tracking
+Add:
+reservation_requests
+--------------------
+id
+user_id
+restaurant_id
+
+channel
+-- direct_booking
+-- whatsapp
+-- email
+-- phone
+
+recipient
+message
+subject
+
+requested_date
+requested_time
+party_size
+
+status
+-- draft
+-- awaiting_confirmation
+-- sent
+-- confirmed
+-- declined
+-- expired
+-- cancelled
+
+external_reference
+
+created_at
+updated_at
+
+This gives the user a proper reservation inbox.
+9. Reservation status
+The app can show:
+Pending
+💬 WhatsApp request sent
+Waiting for restaurant confirmation.
+
+Confirmed
+✅ Reservation confirmed
+Saturday · 19:30 · 2 guests
+
+Declined
+Restaurant couldn't accommodate this request.
+
+Then immediately offer:
+Find another restaurant
+
+This connects directly back to the AI recommender.
+10. AI fallback flow
+This is where the feature becomes especially powerful.
+User:
+“Find me a romantic restaurant tomorrow at 20:00 for two.”
+
+AI:
+Restaurant A
+96% match
+🟢 Available online
+→ Reserve
+Restaurant B
+93% match
+💬 WhatsApp reservation
+→ Message restaurant
+Restaurant C
+91% match
+✉️ Email reservation
+→ Request table
+Restaurant D
+88% match
+☎️ Call restaurant
+→ Call
+So the AI doesn't just find restaurants.
+It finds:
+the best restaurant + the best way to actually get a table.
+
+11. New UVP
+This makes the original three UVPs even stronger:
+① Tell us what you want
+Natural-language restaurant search.
+② We learn your taste
+Personalized recommendations.
+③ We'll help you get the table
+Direct booking, WhatsApp, email or phone.
+I'd phrase the third UVP as:
+“Found your place. Now let's get you a table.”
+
+That's much stronger than simply “restaurant recommendations.”
+12. Production safeguards
+We should add several protections:
+- Verify restaurant contact information.
+- Never fabricate phone numbers/emails.
+- Clearly show the source of contact information internally.
+- Require user confirmation before sending.
+- Rate-limit reservation requests.
+- Prevent spam/repeated requests.
+- Don't automatically send repeated messages.
+- Don't claim a reservation is confirmed until the restaurant/provider confirms it.
+- Store only the minimum necessary personal data.
+- Encrypt sensitive data where appropriate.
+- Allow users to delete reservation history/contact data.
+- Log message status without unnecessarily storing message contents indefinitely.
+13. Admin dashboard additions
+Admin should be able to see:
+Restaurant
+Contact sources
+WhatsApp availability
+Email availability
+Booking provider
+Contact verification date
+Reservation requests
+Failed messages
+
+But admin should not become the sender of user reservation emails.
+The system should explicitly separate:
+ADMIN CONTACT
+        ≠
+USER RESERVATION IDENTITY
+
+Final reservation architecture
+                         ┌───────────────┐
+                         │  AI Search    │
+                         └───────┬───────┘
+                                 ↓
+                       ┌──────────────────┐
+                       │ Best Restaurants │
+                       └────────┬─────────┘
+                                ↓
+                       ┌──────────────────┐
+                       │ Availability?   │
+                       └────────┬─────────┘
+                                │
+               ┌────────────────┼────────────────┐
+               ↓                ↓                ↓
+          🟢 Direct          💬 WhatsApp       ✉️ Email
+            booking          reservation       reservation
+               │                │                │
+               └────────────────┼────────────────┘
+                                ↓
+                       👤 User confirmation
+                                ↓
+                         Restaurant
+                                ↓
+                    Confirmation / decline
+                                ↓
+                     AI finds alternative
+
+I would include this in the full production version, not treat it as an optional MVP feature. It turns DineAI from a restaurant discovery app into an AI dining concierge that can actually complete the user's intent.
