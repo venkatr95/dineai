@@ -43,6 +43,9 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
             <AppNavLink href="/app/bookings" label={unread ? `Plans (${unread})` : "Plans"} />
             <AppNavLink href="/app/reservations" label="Requests" />
             <AppNavLink href="/app/travel" label="Travel" />
+            <AppNavLink href="/app/groups" label="Group" />
+            <AppNavLink href="/app/passport" label="Passport" />
+            <AppNavLink href="/app/wallet" label="Wallet" />
             <AppNavLink href="/app/referrals" label="Invite" />
           </nav>
           <div className="mt-3 flex shrink-0 flex-col gap-0.5 border-t border-line pt-3 text-sm">

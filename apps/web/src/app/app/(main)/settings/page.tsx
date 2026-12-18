@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { ChannelPanel } from "@/components/platform";
 import { PasswordForm, ProfileForm, SignOutButton } from "@/components/settings-forms";
 import { getActor } from "@/server/actor";
 import { toPublicUser } from "@/server/services/accounts";
@@ -24,6 +25,7 @@ export default async function SettingsPage() {
       </div>
       <div className="mt-6">
         <ProfileForm user={toPublicUser(user)} />
+        <ChannelPanel />
         <PasswordForm />
         <SignOutButton />
       </div>

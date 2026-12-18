@@ -1,6 +1,6 @@
 import "./i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Platform, Pressable, SafeAreaView, Text, View } from "react-native";
+import { ActivityIndicator, Linking, Platform, Pressable, SafeAreaView, Text, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import * as Notifications from "expo-notifications";
 import Constants from "expo-constants";
@@ -12,6 +12,7 @@ import { ThemeProvider, useTheme } from "./src/theme";
 import { isTab, type Screen, type User } from "./src/types";
 import { ConsentBanner } from "./src/ui";
 import { BookingScreen, BookingsScreen, BillingScreen, HistoryScreen, IdentityScreen, NotificationsScreen, PrivacyScreen, ProfileScreen, ReferralsScreen, ReservationsScreen, SettingsScreen, TravelScreen } from "./src/screens/account";
+import { ChannelsScreen, GroupBoardScreen, GroupScreen, MenuScreen, PassportScreen, WalletScreen, groupTokenFromUrl } from "./src/screens/platform";
 import { AuthScreen, OnboardingScreen } from "./src/screens/auth";
 import { DiscoverScreen, HomeScreen, RestaurantScreen, SavedScreen } from "./src/screens/concierge";
 import { AdminAuditScreen, AdminBookingsScreen, AdminContactsScreen, AdminDisputesScreen, AdminFeedbackScreen, AdminFlagsScreen, AdminHomeScreen, AdminLoyaltyScreen, AdminOffersScreen, AdminPeopleScreen, AdminRestaurantScreen, AdminReviewsScreen } from "./src/screens/admin";
@@ -36,6 +37,7 @@ function Root() {
   const [demo, setDemo] = useState(false);
   const [pendingQuery, setPendingState] = useState("");
   const afterRef = useRef<Screen | null>(null);
+  const pendingGroup = useRef<string | null>(null);
   const screen = stack[stack.length - 1] ?? { name: "boot" };
 
   const push = useCallback((next: Screen) => setStack((current) => [...current, next]), []);
@@ -51,7 +53,9 @@ function Root() {
     setUser(next);
     const dest = next.onboardingCompleted ? (afterRef.current ?? { name: "home" as const }) : { name: "onboarding" as const };
     if (next.onboardingCompleted) afterRef.current = null;
-    setStack([dest]);
+    const token = pendingGroup.current;
+    pendingGroup.current = null;
+    setStack(token ? [dest, { name: "groupBoard", token }] : [dest]);
     registerPush().catch(() => undefined);
   }, []);
 
@@ -75,18 +79,44 @@ function Root() {
       .then((result) => {
         if (gone) return;
         if (!result.user) {
-          replace({ name: "welcome" });
+          const token = pendingGroup.current;
+          pendingGroup.current = null;
+          setStack(token ? [{ name: "welcome" }, { name: "groupBoard", token }] : [{ name: "welcome" }]);
           return;
         }
         enter(result.user);
       })
       .catch(() => {
-        if (!gone) replace({ name: "welcome" });
+        if (gone) return;
+        const token = pendingGroup.current;
+        pendingGroup.current = null;
+        setStack(token ? [{ name: "welcome" }, { name: "groupBoard", token }] : [{ name: "welcome" }]);
       });
     return () => {
       gone = true;
     };
-  }, [enter, replace]);
+  }, [enter]);
+
+  const openGroupUrl = useCallback((url: string | null) => {
+    if (!url) return;
+    const token = groupTokenFromUrl(url);
+    if (!token) return;
+    setStack((current) => {
+      const top = current[current.length - 1];
+      if (!top || top.name === "boot") {
+        pendingGroup.current = token;
+        return current;
+      }
+      if (top.name === "groupBoard" && top.token === token) return current;
+      return [...current, { name: "groupBoard", token }];
+    });
+  }, []);
+
+  useEffect(() => {
+    Linking.getInitialURL().then(openGroupUrl).catch(() => undefined);
+    const subscription = Linking.addEventListener("url", (event) => openGroupUrl(event.url));
+    return () => subscription.remove();
+  }, [openGroupUrl]);
 
   const nav = useMemo<NavApi>(() => ({ push, back, replace, tab }), [push, back, replace, tab]);
   const session = useMemo<SessionApi>(
@@ -199,6 +229,18 @@ function renderScreen(screen: Screen) {
       return <HistoryScreen />;
     case "travel":
       return <TravelScreen />;
+    case "group":
+      return <GroupScreen />;
+    case "groupBoard":
+      return <GroupBoardScreen id={screen.id} token={screen.token} />;
+    case "passport":
+      return <PassportScreen />;
+    case "wallet":
+      return <WalletScreen />;
+    case "menu":
+      return <MenuScreen id={screen.id} />;
+    case "channels":
+      return <ChannelsScreen />;
     case "referrals":
       return <ReferralsScreen />;
     case "reservations":
@@ -265,6 +307,8 @@ function screenKey(screen: Screen, index: number): string {
     case "house":
     case "adminRestaurant":
       return `${screen.name}-${screen.id}`;
+    case "groupBoard":
+      return `group-${screen.token ?? screen.id ?? index}`;
     case "city":
       return `city-${screen.slug}`;
     case "auth":

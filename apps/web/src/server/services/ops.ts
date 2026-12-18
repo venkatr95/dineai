@@ -15,7 +15,7 @@ import { toPublicUser } from "./accounts";
 export async function exportAccount(store: Store, actor: Actor) {
   const user = await store.getUser(actor.id);
   if (!user) throw new HttpError(404, "not_found", "Account not found.");
-  const [preferences, bookings, events, searches, reviews, feedback, referrals, notifications, loyalty, redemptions, collections, gifts, reservationRequests, slotWatches] = await Promise.all([
+  const [preferences, bookings, events, searches, reviews, feedback, referrals, notifications, loyalty, redemptions, collections, gifts, reservationRequests, slotWatches, connections, groups] = await Promise.all([
     store.getPreferences(actor.id),
     store.listBookings({ userId: actor.id }),
     store.listEvents(actor.id),
@@ -30,6 +30,8 @@ export async function exportAccount(store: Store, actor: Actor) {
     store.listGifts({ purchaserId: actor.id }),
     store.listReservationRequests({ userId: actor.id }),
     store.listSlotWatches({ userId: actor.id }),
+    store.listChannelConnections(actor.id),
+    store.listDiningGroups(actor.id),
   ]);
   return {
     exportedAt: new Date().toISOString(),
@@ -48,6 +50,8 @@ export async function exportAccount(store: Store, actor: Actor) {
     gifts,
     reservationRequests,
     slotWatches,
+    channelConnections: connections.map((row) => ({ provider: row.provider, accountLabel: row.accountLabel, status: row.status })),
+    diningGroups: groups,
   };
 }
 

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { cuisineLabel, priceLabel } from "@dineai/config";
 import { reservationPolicyOf, zonedParts } from "@dineai/utils";
 import { DealList } from "@/components/deal-list";
+import { MenuAdvisor } from "@/components/platform";
 import { DetailActions, ReviewBox } from "@/components/detail-actions";
 import { PlaceFacts } from "@/components/place-facts";
 import { publicDeals } from "@/server/services/commerce";
@@ -96,8 +97,9 @@ export default async function RestaurantPage({
             ))}
           </ul>
         ) : (
-          <p className="mt-2 text-sm text-muted">Menu details are currently unavailable.</p>
+          <p className="mt-2 text-sm text-muted">Menu details are currently unavailable. Paste the menu below.</p>
         )}
+        <MenuAdvisor restaurantId={restaurant.id} />
       </section>
 
       <section className="mt-8">

@@ -61,11 +61,32 @@ export type Card = {
   slots: Slot[];
   distanceKm: number;
   tablePath?: { path: "walk_in" | "direct" | "whatsapp" | "email" | "phone" | "ask"; label: string };
+  offer?: { id: string; title: string; summary: string; timeEnd: string | null; distanceKm: number } | null;
+};
+
+export type SearchIntent = {
+  rawQuery: string;
+  occasion: string | null;
+  partySize: number | null;
+  date: string | null;
+  time: string | null;
+  meal: "breakfast" | "lunch" | "dinner" | "late" | null;
+  budgetMin: number | null;
+  budgetMax: number | null;
+  cuisines: string[];
+  excludeCuisines: string[];
+  atmospheres: string[];
+  dietary: string[];
+  features: string[];
+  neighborhood: string | null;
+  openLate: boolean;
+  maxDistanceKm: number | null;
+  cuisineHard: boolean;
 };
 
 export type SearchResult = {
   searchId: string;
-  intent: { date: string | null; partySize: number | null; time: string | null };
+  intent: SearchIntent;
   relaxed: boolean;
   recommendations: Card[];
 };
@@ -105,6 +126,12 @@ export type Screen =
   | { name: "redeem" }
   | { name: "history" }
   | { name: "travel" }
+  | { name: "group" }
+  | { name: "groupBoard"; id?: string; token?: string }
+  | { name: "passport" }
+  | { name: "wallet" }
+  | { name: "menu"; id?: string }
+  | { name: "channels" }
   | { name: "referrals" }
   | { name: "reservations" }
   | { name: "settings" }

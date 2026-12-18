@@ -287,6 +287,8 @@ export const TravelInputSchema = z.object({
   partySize: z.number().int().min(1).max(12),
   notes: z.string().max(300).optional(),
   city: z.string().default("Munich"),
+  /** One city per day, repeating if the trip is longer than the list. */
+  cities: z.array(z.string().min(2).max(80)).max(5).optional(),
 });
 
 export const RestaurantInputSchema = RestaurantSchema.omit({

@@ -367,9 +367,18 @@ function MessageDraft({
   const [editedMessage, setEditedMessage] = useState("");
   const [editedSubject, setEditedSubject] = useState("");
   const [confirmed, setConfirmed] = useState(false);
+  const [delivered, setDelivered] = useState<"composer" | "sent">("composer");
+  const [connections, setConnections] = useState<{ provider: "gmail" | "outlook" | "whatsapp"; accountLabel: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    if (step !== "confirm") return;
+    api<{ connections: { provider: "gmail" | "outlook" | "whatsapp"; accountLabel: string }[] }>("/api/channel-connections")
+      .then((result) => setConnections(result.connections))
+      .catch(() => undefined);
+  }, [step]);
 
   useEffect(() => {
     if ((occasion || "").trim()) return;
@@ -431,15 +440,17 @@ function MessageDraft({
     }
   }, [restaurantId, restaurantName, specialRequests, partySize, date, time, channel]);
 
-  async function send() {
+  async function send(provider?: "gmail" | "outlook" | "whatsapp") {
     if (!confirmed) return;
     setSending(true);
     try {
-      await api("/api/reservation-requests", {
+      const result = await api<{ request: { status: string } }>("/api/reservation-requests", {
         method: "POST",
         body: JSON.stringify({
           restaurantId,
           approved: true,
+          deliver: Boolean(provider),
+          provider,
           channel,
           recipient: channel === "whatsapp" ? contact?.whatsappNumber : contact?.email,
           message: editedMessage,
@@ -451,6 +462,7 @@ function MessageDraft({
           searchId,
         }),
       });
+      setDelivered(result.request.status === "sent" ? "sent" : "composer");
       setStep("done");
     } catch (reason) {
       setError(reason instanceof ApiError ? reason.message : "Could not send the request.");
@@ -535,8 +547,22 @@ function MessageDraft({
             <View style={[styles.checkBox, confirmed ? { backgroundColor: activeColors.plum } : null]}>
               {confirmed ? <Text style={{ color: "#fff" }}>✓</Text> : null}
             </View>
-            <Text style={[styles.small, { flex: 1 }]}>I will send this myself. DineAI only records that I opened WhatsApp or email. It is not a confirmed reservation.</Text>
+            <Text style={[styles.small, { flex: 1 }]}>
+              I confirm this message. Opening the composer does not send it. Sending from a connected account sends it now, from that account, never from admin@dineai.com. Neither one confirms the table.
+            </Text>
           </Pressable>
+          {connections
+            .filter((row) => (channel === "email" ? row.provider !== "whatsapp" : row.provider === "whatsapp"))
+            .map((row) => (
+              <Pressable
+                key={row.provider}
+                disabled={!confirmed || sending}
+                onPress={() => void send(row.provider)}
+                style={[styles.button, !confirmed || sending ? { opacity: 0.4 } : null]}
+              >
+                <Text style={styles.buttonText}>{sending ? "Sending…" : `Send from ${row.accountLabel}`}</Text>
+              </Pressable>
+            ))}
           {channel === "whatsapp" && whatsappUrl ? (
             <Pressable
               disabled={!confirmed}
@@ -573,9 +599,11 @@ function MessageDraft({
       {step === "done" ? (
         <View style={{ gap: 8, alignItems: "center" }}>
           <Text style={{ fontSize: 40 }}>📨</Text>
-          <Text style={styles.h2}>Composer opened</Text>
+          <Text style={styles.h2}>{delivered === "sent" ? "Sent from your account" : "Composer opened"}</Text>
           <Text style={[styles.note, { textAlign: "center" }]}>
-            This is a handoff, not proof the message was delivered and not a restaurant confirmation.
+            {delivered === "sent"
+              ? "The provider accepted the message. The restaurant has not confirmed the table."
+              : "This is a handoff, not proof the message was delivered and not a restaurant confirmation."}
           </Text>
           <Primary label="Reservations inbox" onPress={() => nav.push({ name: "reservations" })} />
         </View>

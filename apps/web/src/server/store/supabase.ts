@@ -22,6 +22,9 @@ import type {
   IngestionJob,
   PushToken,
   Referral,
+  ChannelConnection,
+  DiningGroup,
+  DiningGroupMember,
   ReservationRequest,
   SlotWatch,
   RestaurantContact,
@@ -71,6 +74,12 @@ import {
   reservationRequestToRow,
   slotWatchFromRow,
   slotWatchToRow,
+  channelConnectionFromRow,
+  channelConnectionToRow,
+  diningGroupFromRow,
+  diningGroupToRow,
+  diningMemberFromRow,
+  diningMemberToRow,
   restaurantContactFromRow,
   restaurantContactToRow,
   restaurantFromRow,
@@ -642,6 +651,9 @@ export class SupabaseStore implements Store {
       userContactPreferences: [],
       reservationRequests: await this.listReservationRequests().catch(() => []),
       slotWatches: await this.listSlotWatches().catch(() => []),
+      channelConnections: await this.listChannelConnectionsAll().catch(() => []),
+      diningGroups: await this.listDiningGroups().catch(() => []),
+      diningGroupMembers: await this.listDiningMembersAll().catch(() => []),
       deals: await this.listDeals().catch(() => []),
       dealVersions: [],
       redemptions: await this.listRedemptions().catch(() => []),
@@ -739,6 +751,60 @@ export class SupabaseStore implements Store {
   }
   async deleteSlotWatch(id: string) {
     const { error } = await this.db.from("slot_watches").delete().eq("id", id);
+    if (error) throw new Error(error.message);
+  }
+
+  private async listChannelConnectionsAll() {
+    const { data, error } = await this.db.from("channel_connections").select("*");
+    if (error) throw new Error(error.message);
+    return ((data ?? []) as Row[]).map(channelConnectionFromRow);
+  }
+  async listChannelConnections(userId: string) {
+    const { data, error } = await this.db.from("channel_connections").select("*").eq("user_id", userId).eq("status", "connected");
+    if (error) throw new Error(error.message);
+    return ((data ?? []) as Row[]).map(channelConnectionFromRow);
+  }
+  async saveChannelConnection(row: ChannelConnection) {
+    const { error } = await this.db.from("channel_connections").upsert(channelConnectionToRow(row), { onConflict: "user_id,provider" });
+    if (error) throw new Error(error.message);
+  }
+  async deleteChannelConnection(userId: string, provider: ChannelConnection["provider"]) {
+    const { error } = await this.db.from("channel_connections").delete().eq("user_id", userId).eq("provider", provider);
+    if (error) throw new Error(error.message);
+  }
+  async listDiningGroups(hostUserId?: string) {
+    let query = this.db.from("dining_groups").select("*").order("created_at", { ascending: false });
+    if (hostUserId) query = query.eq("host_user_id", hostUserId);
+    const { data, error } = await query;
+    if (error) throw new Error(error.message);
+    return ((data ?? []) as Row[]).map(diningGroupFromRow);
+  }
+  async getDiningGroup(id: string) {
+    const { data, error } = await this.db.from("dining_groups").select("*").eq("id", id).maybeSingle();
+    if (error) throw new Error(error.message);
+    return data ? diningGroupFromRow(data as Row) : null;
+  }
+  async getDiningGroupByToken(token: string) {
+    const { data, error } = await this.db.from("dining_groups").select("*").eq("share_token", token).maybeSingle();
+    if (error) throw new Error(error.message);
+    return data ? diningGroupFromRow(data as Row) : null;
+  }
+  async saveDiningGroup(group: DiningGroup) {
+    const { error } = await this.db.from("dining_groups").upsert(diningGroupToRow(group));
+    if (error) throw new Error(error.message);
+  }
+  private async listDiningMembersAll() {
+    const { data, error } = await this.db.from("dining_group_members").select("*");
+    if (error) throw new Error(error.message);
+    return ((data ?? []) as Row[]).map(diningMemberFromRow);
+  }
+  async listDiningMembers(groupId: string) {
+    const { data, error } = await this.db.from("dining_group_members").select("*").eq("group_id", groupId);
+    if (error) throw new Error(error.message);
+    return ((data ?? []) as Row[]).map(diningMemberFromRow);
+  }
+  async saveDiningMember(member: DiningGroupMember) {
+    const { error } = await this.db.from("dining_group_members").upsert(diningMemberToRow(member));
     if (error) throw new Error(error.message);
   }
 

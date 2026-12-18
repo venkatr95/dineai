@@ -22,6 +22,9 @@ import type {
   LoyaltyTransaction,
   PartnerStaff,
   Redemption,
+  ChannelConnection,
+  DiningGroup,
+  DiningGroupMember,
   ReservationRequest,
   SlotWatch,
   RestaurantContact,
@@ -112,6 +115,15 @@ export interface Store {
   getSlotWatch(id: string): Promise<SlotWatch | null>;
   listSlotWatches(filter?: { userId?: string; restaurantId?: string }): Promise<SlotWatch[]>;
   deleteSlotWatch(id: string): Promise<void>;
+  listChannelConnections(userId: string): Promise<ChannelConnection[]>;
+  saveChannelConnection(row: ChannelConnection): Promise<void>;
+  deleteChannelConnection(userId: string, provider: ChannelConnection["provider"]): Promise<void>;
+  listDiningGroups(hostUserId?: string): Promise<DiningGroup[]>;
+  getDiningGroup(id: string): Promise<DiningGroup | null>;
+  getDiningGroupByToken(token: string): Promise<DiningGroup | null>;
+  saveDiningGroup(group: DiningGroup): Promise<void>;
+  listDiningMembers(groupId: string): Promise<DiningGroupMember[]>;
+  saveDiningMember(member: DiningGroupMember): Promise<void>;
   listDeals(filter?: { restaurantId?: string }): Promise<Deal[]>;
   getDeal(id: string): Promise<Deal | null>;
   saveDeal(deal: Deal): Promise<void>;

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { QUICK_PROMPTS, placeCategory, priceLabel } from "@dineai/config";
+import { MARIENPLATZ, REFINEMENT_CHIPS, applyRefinement } from "@dineai/utils";
 import { CategoryBadge } from "@/components/category-badge";
 import { reservationPolicyOf } from "@dineai/utils";
 import { PlaceFacts } from "@/components/place-facts";
@@ -25,6 +26,7 @@ interface Card {
   distanceKm: number;
   position: number;
   tablePath?: { path: "walk_in" | "direct" | "whatsapp" | "email" | "phone" | "ask"; label: string };
+  offer?: { id: string; title: string; summary: string; timeEnd: string | null; distanceKm: number } | null;
 }
 
 interface Result {
@@ -61,14 +63,14 @@ export function SearchExperience({ initialQuery = "" }: { initialQuery?: string 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialQuery]);
 
-  async function run(text: string) {
+  async function run(text: string, intent?: Intent, pinned?: { latitude: number; longitude: number } | null) {
     const trimmed = text.trim();
-    if (trimmed.length < 2) return;
+    if (trimmed.length < 2 && !intent) return;
     setLoading(true);
     setError(null);
-    let location: { latitude: number; longitude: number } | null = null;
+    let location: { latitude: number; longitude: number } | null = pinned === undefined ? null : pinned;
     
-    if (locationString.trim()) {
+    if (location == null && locationString.trim()) {
       try {
         const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(locationString.trim())}`);
         const data = await res.json();
@@ -80,7 +82,7 @@ export function SearchExperience({ initialQuery = "" }: { initialQuery?: string 
       }
     }
 
-    if (!location && navigator.geolocation) {
+    if (location == null && !pinned && navigator.geolocation) {
       location = await new Promise((resolve) => {
         navigator.geolocation.getCurrentPosition(
           (position) => resolve({ latitude: position.coords.latitude, longitude: position.coords.longitude }),
@@ -93,7 +95,7 @@ export function SearchExperience({ initialQuery = "" }: { initialQuery?: string 
     try {
       const payload = await api<Result>("/api/recommendations", {
         method: "POST",
-        body: JSON.stringify({ query: trimmed, location, language: i18n.language }),
+        body: JSON.stringify({ query: intent?.rawQuery || trimmed, location, intent, language: i18n.language }),
       });
       setResult(payload);
     } catch (reason) {
@@ -175,6 +177,35 @@ export function SearchExperience({ initialQuery = "" }: { initialQuery?: string 
             }}
           >
             {prompt.emoji} {prompt.label}
+          </button>
+        ))}
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {REFINEMENT_CHIPS.map((chip) => (
+          <button
+            key={chip.id}
+            className="rounded-full border border-line px-3 py-2 text-sm"
+            type="button"
+            onClick={() => {
+              if (!result) {
+                const text =
+                  chip.id === "cheaper"
+                    ? "cheaper dinner tonight"
+                    : chip.id === "outdoor"
+                      ? "outdoor seating tonight"
+                      : chip.id === "marienplatz"
+                        ? "dinner near Marienplatz"
+                        : "walking distance dinner";
+                setQuery(text);
+                void run(text, undefined, chip.id === "marienplatz" ? MARIENPLATZ : undefined);
+                return;
+              }
+              const next = applyRefinement(result.intent, chip.id);
+              setQuery(next.rawQuery);
+              void run(next.rawQuery, next, chip.id === "marienplatz" ? MARIENPLATZ : chip.id === "walking" ? null : undefined);
+            }}
+          >
+            {chip.label}
           </button>
         ))}
       </div>
@@ -260,13 +291,22 @@ export function SearchExperience({ initialQuery = "" }: { initialQuery?: string 
                   <WebsiteLine href={card.restaurant.website} linked />
                   {card.tablePath ? <p className="mt-3 text-sm font-medium text-plum">{card.tablePath.label}</p> : null}
                   <p className="mt-3 text-sm leading-relaxed">{card.summary}</p>
-                  <ul className="mt-3 space-y-1 text-sm text-muted">
+                  <p className="mt-3 text-sm font-medium text-plum">Why this fits you</p>
+                  <ul className="mt-1 space-y-1 text-sm text-muted">
                     {card.reasons.map((reason) => (
                       <li key={reason}>{reason}</li>
                     ))}
                   </ul>
                   {card.tradeoffs.length ? (
-                    <p className="mt-2 text-sm text-plum/80">Tradeoff: {card.tradeoffs.join(" ")}</p>
+                    <>
+                      <p className="mt-2 text-sm font-medium text-plum">Honest trade-off</p>
+                      <p className="text-sm text-plum/80">{card.tradeoffs.join(" ")}</p>
+                    </>
+                  ) : null}
+                  {card.offer ? (
+                    <p className="mt-2 text-sm text-plum">
+                      Right now: {card.offer.title}. {card.offer.distanceKm} km away{card.offer.timeEnd ? ` until ${card.offer.timeEnd}` : ""}.
+                    </p>
                   ) : null}
                   <div className="mt-4 flex flex-wrap gap-2">
                     {card.slots.filter((slot) => slot.available).slice(0, 4).map((slot) => (

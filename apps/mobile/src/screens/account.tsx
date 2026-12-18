@@ -124,6 +124,10 @@ export function ProfileScreen() {
       {user?.role === "admin" ? <MenuRow label="Admin" onPress={() => nav.push({ name: "admin" })} /> : null}
       <MenuRow label={t("profile.history")} onPress={() => nav.push({ name: "history" })} />
       <MenuRow label={t("profile.travel")} onPress={() => nav.push({ name: "travel" })} />
+      <MenuRow label="Group dining" onPress={() => nav.push({ name: "group" })} />
+      <MenuRow label="Food passport" onPress={() => nav.push({ name: "passport" })} />
+      <MenuRow label="Wallet" onPress={() => nav.push({ name: "wallet" })} />
+      <MenuRow label="Send accounts" onPress={() => nav.push({ name: "channels" })} />
       <MenuRow label={t("profile.invite")} onPress={() => nav.push({ name: "referrals" })} />
       <MenuRow label="Reservations" onPress={() => nav.push({ name: "reservations" })} />
       <MenuRow label="Settings" onPress={() => nav.push({ name: "settings" })} />
@@ -671,28 +675,34 @@ export function HistoryScreen() {
   );
 }
 
-type Night = {
+type MealCard = { restaurant: { id: string; name: string }; summary: string; matchScore: number; time: string } | null;
+type TravelDay = {
   date: string;
-  recommendation: { restaurant: { id: string; name: string }; summary: string; matchScore: number } | null;
+  city: string;
+  note: string | null;
+  meals: { breakfast: MealCard; lunch: MealCard; dinner: MealCard };
 };
 
 export function TravelScreen() {
   const { styles, activeColors } = useTheme();
   const nav = useNav();
   const [startDate, setStartDate] = useState("");
+  const [cities, setCities] = useState("Munich");
   const [nights, setNights] = useState("3");
   const [partySize, setPartySize] = useState("2");
   const [notes, setNotes] = useState("");
-  const [plan, setPlan] = useState<Night[] | null>(null);
+  const [plan, setPlan] = useState<TravelDay[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const cityList = cities.split(",").map((city) => city.trim()).filter(Boolean);
 
   return (
     <Screen>
       <Back />
       <Text style={styles.h1}>Travel planner</Text>
-      <Text style={styles.note}>One dinner a night in Munich, varied so you do not repeat the same kitchen. Other cities are on the waitlist.</Text>
-      <Field label="First night" value={startDate} onChangeText={setStartDate} placeholder="YYYY-MM-DD" />
-      <Field label="Nights" value={nights} onChangeText={setNights} keyboard="numeric" />
+      <Text style={styles.note}>Breakfast, lunch, and dinner. Separate cities with commas. A city with no houses is left blank.</Text>
+      <Field label="First day" value={startDate} onChangeText={setStartDate} placeholder="YYYY-MM-DD" />
+      <Field label="Cities" value={cities} onChangeText={setCities} placeholder="Munich, Berlin" />
+      <Field label="Days" value={nights} onChangeText={setNights} keyboard="numeric" />
       <Field label="Party" value={partySize} onChangeText={setPartySize} keyboard="numeric" />
       <TextInput
         value={notes}
@@ -702,46 +712,52 @@ export function TravelScreen() {
         style={styles.input}
       />
       <Primary
-        label="Plan the dinners"
+        label="Plan the days"
         onPress={() => {
-          api<{ nights: Night[] }>("/api/travel", {
+          api<{ days: TravelDay[] }>("/api/travel", {
             method: "POST",
             body: JSON.stringify({
               startDate,
               nights: Number(nights),
               partySize: Number(partySize),
               notes,
-              city: "Munich",
+              city: cityList[0] || "Munich",
+              cities: cityList,
             }),
           })
             .then((result) => {
-              setPlan(result.nights);
+              setPlan(result.days);
               setError(null);
             })
             .catch((reason: unknown) => setError(reason instanceof ApiError ? reason.message : "Could not plan the trip."));
         }}
       />
       {error ? <Text style={styles.error}>{error}</Text> : null}
-      {plan?.map((night) => (
-        <Pressable
-          key={night.date}
-          style={styles.card}
-          onPress={() => {
-            if (night.recommendation) nav.push({ name: "restaurant", id: night.recommendation.restaurant.id });
-          }}
-        >
-          <Text style={styles.note}>{night.date}</Text>
-          {night.recommendation ? (
-            <>
-              <Text style={styles.cardTitle}>
-                {night.recommendation.matchScore}% · {night.recommendation.restaurant.name}
-              </Text>
-              <Text style={styles.small}>{night.recommendation.summary}</Text>
-            </>
-          ) : (
-            <Text style={styles.body}>No table that night.</Text>
-          )}
-        </Pressable>
+      {plan?.map((day) => (
+        <View key={day.date} style={styles.card}>
+          <Text style={styles.note}>
+            {day.date} · {day.city}
+          </Text>
+          {day.note ? <Text style={styles.body}>{day.note}</Text> : null}
+          {(["breakfast", "lunch", "dinner"] as const).map((meal) => {
+            const card = day.meals[meal];
+            if (!card) {
+              return (
+                <Text key={meal} style={styles.small}>
+                  No {meal}.
+                </Text>
+              );
+            }
+            return (
+              <Pressable key={meal} onPress={() => nav.push({ name: "restaurant", id: card.restaurant.id, date: day.date, time: card.time })}>
+                <Text style={styles.cardTitle}>
+                  {meal} · {card.time} · {card.matchScore}% · {card.restaurant.name}
+                </Text>
+                <Text style={styles.small}>{card.summary}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
       ))}
     </Screen>
   );

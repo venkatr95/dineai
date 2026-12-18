@@ -28,6 +28,7 @@ import {
   verifyEmailToken,
 } from "@/server/services/accounts";
 import { calendarIcs, cancelBooking, createBooking, sendDueReminders, updateBooking } from "@/server/services/booking";
+import { deliverReservation, disconnectChannel, finishChannelConnect, isChannelProvider, listConnections, startChannelConnect } from "@/server/services/channels";
 import { cancelWatch, nextTable, recordUnavailable, reservationInbox, sweepReservationLoop, watchSlot } from "@/server/services/reservation-loop";
 import {
   availability,
@@ -36,12 +37,17 @@ import {
   leaveFeedback,
   leaveReview,
   listSaved,
+  nearbyVisit,
+  nextTableWidget,
+  pendingVisits,
   planTravel,
   rankingWeights,
   recordEvent,
+  rememberVisit,
   tasteProfile,
   updateRankingWeights,
 } from "@/server/services/concierge";
+import { adviseMenu, createGroup, foodPassport, groupBoard, joinGroup, listGroups, offerWallet, sharedBoard, voteInGroup } from "@/server/services/platform";
 import {
   activateDemoPlus,
   adminOverview,
@@ -243,6 +249,17 @@ async function route(request: Request, path: string): Promise<Response> {
     const body = (await readJson(request)) as { email?: string };
     const result = mode === "supabase" ? await supabaseMagic(body.email ?? "") : await requestMagic(store, body.email ?? "");
     return json({ ok: true, devLink: result.devLink });
+  }
+
+  if (method === "GET" && path === "/auth/channel/callback") {
+    const code = url.searchParams.get("code") ?? "";
+    const state = url.searchParams.get("state") ?? "";
+    try {
+      await finishChannelConnect(store, code, state);
+      return Response.redirect(new URL("/app/settings?connected=1", url.origin));
+    } catch {
+      return Response.redirect(new URL("/app/settings?connected=error", url.origin));
+    }
   }
 
   if (method === "GET" && path === "/auth/magic/consume") {
@@ -776,8 +793,31 @@ async function route(request: Request, path: string): Promise<Response> {
       throw new HttpError(400, "invalid", "Choose WhatsApp, email, or phone. Direct bookings use the booking API.");
     }
     const channel: "whatsapp" | "email" | "phone" = rawChannel;
+    const deliver = body.deliver === true;
+    if (deliver && !body.approved) {
+      throw new HttpError(400, "confirm_required", "Confirm the send before DineAI contacts the restaurant.");
+    }
+    const provider = typeof body.provider === "string" && isChannelProvider(body.provider) ? body.provider : null;
     const now = new Date().toISOString();
-    const req = {
+    const req: {
+      id: string;
+      userId: string;
+      restaurantId: string;
+      restaurantName: string;
+      channel: "whatsapp" | "email" | "phone";
+      recipient: string;
+      message: string;
+      subject: string;
+      requestedDate: string | null;
+      requestedTime: string | null;
+      partySize: number | null;
+      specialRequests: string;
+      searchId: string | null;
+      status: "opened_in_channel" | "awaiting_user_approval" | "sent";
+      externalReference: string | null;
+      createdAt: string;
+      updatedAt: string;
+    } = {
       id: newId(),
       userId: user.id,
       restaurantId,
@@ -791,12 +831,18 @@ async function route(request: Request, path: string): Promise<Response> {
       partySize: body.partySize ? Number(body.partySize) : null,
       specialRequests: String(body.specialRequests || ""),
       searchId: typeof body.searchId === "string" ? body.searchId : null,
-      status: (body.approved ? "opened_in_channel" : "awaiting_user_approval") as "opened_in_channel" | "awaiting_user_approval",
+      status: deliver ? "awaiting_user_approval" : body.approved ? "opened_in_channel" : "awaiting_user_approval",
       externalReference: null,
       createdAt: now,
       updatedAt: now,
     };
     await store.addReservationRequest(req);
+    if (deliver) {
+      const sent = await deliverReservation(store, user.id, req, fetch, provider);
+      await store.updateReservationRequest(req.id, { status: "sent", externalReference: sent.id });
+      req.status = "sent";
+      req.externalReference = sent.id;
+    }
     return json({ request: req }, 201);
   }
 
@@ -900,6 +946,76 @@ async function route(request: Request, path: string): Promise<Response> {
     await cancelWatch(store, actor, watchMatch[1]!);
     return json({ ok: true });
   }
+
+  if (path === "/channel-connections" && method === "GET") return json(await listConnections(store, actor));
+  if (path === "/channel-connections" && method === "POST") {
+    const body = (await readJson(request)) as { provider?: string };
+    if (!body.provider || !isChannelProvider(body.provider)) throw new HttpError(400, "invalid", "Choose Gmail, Outlook, or WhatsApp.");
+    return json(await startChannelConnect(store, actor, body.provider));
+  }
+  const channelMatch = path.match(/^\/channel-connections\/(gmail|outlook|whatsapp)$/);
+  if (channelMatch && method === "DELETE") {
+    await disconnectChannel(store, actor, channelMatch[1] as "gmail" | "outlook" | "whatsapp");
+    return json({ ok: true });
+  }
+
+  if (path === "/groups" && method === "GET") return json(await listGroups(store, actor));
+  if (path === "/groups" && method === "POST") {
+    const body = (await readJson(request)) as Record<string, unknown>;
+    return json(
+      await createGroup(store, actor, {
+        title: String(body.title || ""),
+        city: String(body.city || "Munich"),
+        date: typeof body.date === "string" ? body.date : null,
+        time: typeof body.time === "string" ? body.time : null,
+        partySize: Number(body.partySize) || 2,
+        occasion: String(body.occasion || ""),
+      }),
+      201,
+    );
+  }
+  const groupMatch = path.match(/^\/groups\/([^/]+)$/);
+  if (groupMatch && method === "GET") return json(await groupBoard(store, actor, groupMatch[1]!));
+  const shareMatch = path.match(/^\/groups\/share\/([^/]+)$/);
+  if (shareMatch && method === "GET") return json(await sharedBoard(store, shareMatch[1]!));
+  if (shareMatch && method === "POST") {
+    guard(request, "group-join", 20, 60 * 60 * 1000);
+    const body = (await readJson(request)) as Record<string, unknown>;
+    if (body.restaurantId) {
+      return json(await voteInGroup(store, shareMatch[1]!, String(body.memberId || ""), String(body.restaurantId)));
+    }
+    return json(
+      await joinGroup(store, shareMatch[1]!, {
+        displayName: String(body.displayName || ""),
+        userId: actor?.id ?? null,
+        dietary: Array.isArray(body.dietary) ? body.dietary.map(String) : [],
+        budgetMax: body.budgetMax == null ? null : Number(body.budgetMax),
+        neighborhood: typeof body.neighborhood === "string" ? body.neighborhood : null,
+        cuisines: Array.isArray(body.cuisines) ? body.cuisines.map(String) : [],
+        atmospheres: Array.isArray(body.atmospheres) ? body.atmospheres.map(String) : [],
+      }),
+      201,
+    );
+  }
+
+  if (path === "/passport" && method === "GET") return json(await foodPassport(store, actor));
+  if (path === "/wallet" && method === "GET") return json(await offerWallet(store, actor));
+  if (path === "/menu/advise" && method === "POST") {
+    const body = (await readJson(request)) as Record<string, unknown>;
+    return json(
+      await adviseMenu(store, actor, {
+        restaurantId: typeof body.restaurantId === "string" ? body.restaurantId : undefined,
+        text: typeof body.text === "string" ? body.text : "",
+        dietary: Array.isArray(body.dietary) ? body.dietary.map(String) : [],
+      }),
+    );
+  }
+  if (path === "/visits/pending" && method === "GET") return json(await pendingVisits(store, actor));
+  if (path === "/visits/nearby" && method === "GET") {
+    return json(await nearbyVisit(store, actor, Number(url.searchParams.get("lat")), Number(url.searchParams.get("lng"))));
+  }
+  if (path === "/visits/answer" && method === "POST") return json(await rememberVisit(store, actor, (await readJson(request)) as { bookingId?: string; keep?: boolean }));
+  if (path === "/widget/next" && method === "GET") return json(await nextTableWidget(store, actor));
 
   // ── AI message draft ────────────────────────────────────────────────────────
   if (path === "/reservation-draft" && method === "POST") {

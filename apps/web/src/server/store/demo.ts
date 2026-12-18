@@ -30,6 +30,9 @@ import type {
   PushToken,
   Redemption,
   Referral,
+  ChannelConnection,
+  DiningGroup,
+  DiningGroupMember,
   ReservationRequest,
   SlotWatch,
   RestaurantContact,
@@ -74,6 +77,9 @@ function emptyDb(): Database {
     userContactPreferences: [],
     reservationRequests: [],
     slotWatches: [],
+    channelConnections: [],
+    diningGroups: [],
+    diningGroupMembers: [],
     deals: seedDeals(now),
     dealVersions: [],
     redemptions: [],
@@ -428,6 +434,9 @@ export class DemoStore implements Store {
     if (!Array.isArray(this.db.userContactPreferences)) this.db.userContactPreferences = [];
     if (!Array.isArray(this.db.reservationRequests)) this.db.reservationRequests = [];
     if (!Array.isArray(this.db.slotWatches)) this.db.slotWatches = [];
+    if (!Array.isArray(this.db.channelConnections)) this.db.channelConnections = [];
+    if (!Array.isArray(this.db.diningGroups)) this.db.diningGroups = [];
+    if (!Array.isArray(this.db.diningGroupMembers)) this.db.diningGroupMembers = [];
     if (!Array.isArray(this.db.deals)) this.db.deals = seedDeals(new Date().toISOString());
     if (!Array.isArray(this.db.dealVersions)) this.db.dealVersions = [];
     if (!Array.isArray(this.db.redemptions)) this.db.redemptions = [];
@@ -491,6 +500,10 @@ export class DemoStore implements Store {
     this.db.staff = this.db.staff.filter((row) => row.userId !== id);
     this.db.reservationRequests = this.db.reservationRequests.filter((row) => row.userId !== id);
     this.db.slotWatches = this.db.slotWatches.filter((row) => row.userId !== id);
+    this.db.channelConnections = this.db.channelConnections.filter((row) => row.userId !== id);
+    const hosted = new Set(this.db.diningGroups.filter((row) => row.hostUserId === id).map((row) => row.id));
+    this.db.diningGroups = this.db.diningGroups.filter((row) => row.hostUserId !== id);
+    this.db.diningGroupMembers = this.db.diningGroupMembers.filter((row) => row.userId !== id && !hosted.has(row.groupId));
     this.db.redemptions = this.db.redemptions.filter((row) => row.userId !== id);
     this.flush();
   }
@@ -847,6 +860,46 @@ export class DemoStore implements Store {
   }
   async deleteSlotWatch(id: string) {
     this.db.slotWatches = this.db.slotWatches.filter((row) => row.id !== id);
+    this.flush();
+  }
+
+  async listChannelConnections(userId: string) {
+    return this.db.channelConnections.filter((row) => row.userId === userId && row.status === "connected").map(clone);
+  }
+  async saveChannelConnection(row: ChannelConnection) {
+    this.db.channelConnections = this.db.channelConnections.filter((item) => !(item.userId === row.userId && item.provider === row.provider));
+    this.db.channelConnections.push(row);
+    this.flush();
+  }
+  async deleteChannelConnection(userId: string, provider: ChannelConnection["provider"]) {
+    this.db.channelConnections = this.db.channelConnections.filter((row) => !(row.userId === userId && row.provider === provider));
+    this.flush();
+  }
+  async listDiningGroups(hostUserId?: string) {
+    return this.db.diningGroups
+      .filter((row) => (hostUserId ? row.hostUserId === hostUserId : true))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map(clone);
+  }
+  async getDiningGroup(id: string) {
+    return clone(this.db.diningGroups.find((row) => row.id === id) ?? null);
+  }
+  async getDiningGroupByToken(token: string) {
+    return clone(this.db.diningGroups.find((row) => row.shareToken === token) ?? null);
+  }
+  async saveDiningGroup(group: DiningGroup) {
+    const index = this.db.diningGroups.findIndex((row) => row.id === group.id);
+    if (index >= 0) this.db.diningGroups[index] = group;
+    else this.db.diningGroups.push(group);
+    this.flush();
+  }
+  async listDiningMembers(groupId: string) {
+    return this.db.diningGroupMembers.filter((row) => row.groupId === groupId).map(clone);
+  }
+  async saveDiningMember(member: DiningGroupMember) {
+    const index = this.db.diningGroupMembers.findIndex((row) => row.id === member.id);
+    if (index >= 0) this.db.diningGroupMembers[index] = member;
+    else this.db.diningGroupMembers.push(member);
     this.flush();
   }
 

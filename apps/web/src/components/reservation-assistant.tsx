@@ -442,9 +442,18 @@ function MessageDraftModal({
   const [editedMessage, setEditedMessage] = useState("");
   const [editedSubject, setEditedSubject] = useState("");
   const [confirmed, setConfirmed] = useState(false);
+  const [delivered, setDelivered] = useState<"composer" | "sent">("composer");
+  const [connections, setConnections] = useState<{ provider: "gmail" | "outlook" | "whatsapp"; accountLabel: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    if (step !== "confirm") return;
+    api<{ connections: { provider: "gmail" | "outlook" | "whatsapp"; accountLabel: string }[] }>("/api/channel-connections")
+      .then((result) => setConnections(result.connections))
+      .catch(() => undefined);
+  }, [step]);
 
   useEffect(() => {
     if ((occasion || "").trim()) return;
@@ -507,15 +516,17 @@ function MessageDraftModal({
     void generateDraft(id);
   }
 
-  async function send() {
+  async function send(provider?: "gmail" | "outlook" | "whatsapp") {
     if (!confirmed) return;
     setSending(true);
     try {
-      await api("/api/reservation-requests", {
+      const result = await api<{ request: { status: string } }>("/api/reservation-requests", {
         method: "POST",
         body: JSON.stringify({
           restaurantId,
           approved: true,
+          deliver: Boolean(provider),
+          provider,
           channel,
           recipient: channel === "whatsapp" ? contact?.whatsappNumber : contact?.email,
           message: editedMessage,
@@ -527,6 +538,7 @@ function MessageDraftModal({
           searchId,
         }),
       });
+      setDelivered(result.request.status === "sent" ? "sent" : "composer");
       setStep("done");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not send the request.");
@@ -651,8 +663,23 @@ function MessageDraftModal({
               onChange={(e) => setConfirmed(e.target.checked)}
               className="mt-0.5 h-4 w-4 accent-plum"
             />
-            <span>I will send this myself. DineAI only records that I opened WhatsApp or email. It is not a confirmed reservation.</span>
+            <span>
+              I confirm this message. Opening my composer does not send it. Sending from a connected account sends it now, from that account, never from admin@dineai.com. Neither one confirms the table.
+            </span>
           </label>
+          {connections
+            .filter((row) => (channel === "email" ? row.provider !== "whatsapp" : row.provider === "whatsapp"))
+            .map((row) => (
+              <button
+                key={row.provider}
+                type="button"
+                disabled={!confirmed || sending}
+                onClick={() => void send(row.provider)}
+                className={`block w-full rounded-full py-3 text-sm font-medium text-white ${confirmed ? "bg-coral" : "bg-coral/40"}`}
+              >
+                Send from {row.accountLabel}
+              </button>
+            ))}
 
           {/* Channel-specific action buttons */}
           {channel === "whatsapp" && whatsappUrl && (
@@ -660,7 +687,7 @@ function MessageDraftModal({
               href={whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
-              onClick={send}
+              onClick={() => void send()}
               className={`block w-full rounded-full py-3 text-center text-sm font-medium text-white transition
                 ${confirmed ? "bg-[#25D366]" : "pointer-events-none bg-[#25D366]/40"}`}
             >
@@ -671,7 +698,7 @@ function MessageDraftModal({
           {channel === "email" && mailtoUrl && (
             <a
               href={mailtoUrl}
-              onClick={send}
+              onClick={() => void send()}
               className={`block w-full rounded-full py-3 text-center text-sm font-medium text-white transition
                 ${confirmed ? "bg-plum" : "pointer-events-none bg-plum/40"}`}
             >
@@ -695,9 +722,11 @@ function MessageDraftModal({
       {step === "done" && (
         <div className="mt-6 text-center">
           <p className="text-5xl">📨</p>
-          <h3 className="serif mt-4 text-2xl text-plum">Composer opened</h3>
+          <h3 className="serif mt-4 text-2xl text-plum">{delivered === "sent" ? "Sent from your account" : "Composer opened"}</h3>
           <p className="mt-2 text-sm text-muted">
-            This is a handoff, not proof the message was delivered and not a restaurant confirmation.
+            {delivered === "sent"
+              ? "The provider accepted the message. The restaurant has not confirmed the table."
+              : "This is a handoff, not proof the message was delivered and not a restaurant confirmation."}
           </p>
           <p className="mt-1 text-sm text-muted">
             Track it in your{" "}

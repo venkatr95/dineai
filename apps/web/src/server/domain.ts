@@ -377,6 +377,51 @@ export interface ReservationRequest {
   updatedAt: string;
 }
 
+export type ChannelProvider = "gmail" | "outlook" | "whatsapp";
+
+/** A mailbox or WhatsApp Business number the guest authorized. Tokens never leave the server. */
+export interface ChannelConnection {
+  id: string;
+  userId: string;
+  provider: ChannelProvider;
+  accountLabel: string;
+  status: "connected" | "revoked";
+  accessToken: string;
+  refreshToken: string;
+  expiresAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DiningGroup {
+  id: string;
+  hostUserId: string;
+  title: string;
+  city: string;
+  date: string | null;
+  time: string | null;
+  partySize: number;
+  occasion: string;
+  shareToken: string;
+  status: "open" | "closed";
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DiningGroupMember {
+  id: string;
+  groupId: string;
+  userId: string | null;
+  displayName: string;
+  dietary: string[];
+  budgetMax: number | null;
+  neighborhood: string | null;
+  cuisines: string[];
+  atmospheres: string[];
+  voteRestaurantId: string | null;
+  createdAt: string;
+}
+
 /** A guest is waiting for one specific time. Nothing is held until they book. */
 export interface SlotWatch {
   id: string;
@@ -420,6 +465,9 @@ export interface Database {
   userContactPreferences: UserContactPreferences[];
   reservationRequests: ReservationRequest[];
   slotWatches: SlotWatch[];
+  channelConnections: ChannelConnection[];
+  diningGroups: DiningGroup[];
+  diningGroupMembers: DiningGroupMember[];
   deals: Deal[];
   dealVersions: DealVersion[];
   redemptions: Redemption[];

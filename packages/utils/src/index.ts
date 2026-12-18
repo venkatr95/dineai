@@ -26,6 +26,46 @@ export function round1(value: number): number {
   return Math.round(value * 10) / 10;
 }
 
+export const MARIENPLATZ = { latitude: 48.137154, longitude: 11.575383 };
+
+export const REFINEMENT_CHIPS = [
+  { id: "cheaper", label: "Cheaper" },
+  { id: "outdoor", label: "Outdoor seating" },
+  { id: "marienplatz", label: "Closer to Marienplatz" },
+  { id: "walking", label: "Walking distance from here" },
+] as const;
+
+export type RefinementChip = (typeof REFINEMENT_CHIPS)[number]["id"];
+
+export interface RefinableIntent {
+  rawQuery: string;
+  budgetMax: number | null;
+  features: string[];
+  neighborhood: string | null;
+  maxDistanceKm: number | null;
+}
+
+/** Adjust a concierge intent in place. The caller re-runs search with the result. */
+export function applyRefinement<T extends RefinableIntent>(intent: T, chip: RefinementChip): T {
+  if (chip === "cheaper") {
+    const cap = intent.budgetMax ?? 60;
+    return { ...intent, budgetMax: Math.max(15, Math.round(cap * 0.75)), rawQuery: `${intent.rawQuery} cheaper`.trim() };
+  }
+  if (chip === "outdoor") {
+    const features = intent.features.includes("outdoor") ? intent.features : [...intent.features, "outdoor"];
+    return { ...intent, features, rawQuery: `${intent.rawQuery} outdoor seating`.trim() };
+  }
+  if (chip === "marienplatz") {
+    return {
+      ...intent,
+      neighborhood: "Altstadt",
+      maxDistanceKm: intent.maxDistanceKm ?? 2,
+      rawQuery: `${intent.rawQuery} closer to Marienplatz`.trim(),
+    };
+  }
+  return { ...intent, maxDistanceKm: 1.2, rawQuery: `${intent.rawQuery} walking distance`.trim() };
+}
+
 export function slugify(value: string): string {
   return value
     .normalize("NFKD")

@@ -159,7 +159,9 @@ Sign in as the profile you promoted. An admin lands on `/admin`. A visitor with 
 - **People** changes guest, partner, and admin. An admin cannot drop their own admin role from this screen.
 - **Disputes** need a written resolution.
 
-The reservations inbox lists direct bookings, WhatsApp, email, phone, and slot watches together. Mailto and WhatsApp still open the guest's own composer. The status `opened_in_channel` is stored only after the guest confirms. A missed online slot is `failed`, not sent. The restaurant desk can mark `confirmed` or `declined` with a reason. A past request that was never confirmed becomes `expired`. The product does not mark a message sent or a channel request confirmed without evidence. Gmail, Outlook, and the WhatsApp Business API are not connected.
+The reservations inbox lists direct bookings, WhatsApp, email, phone, and slot watches together. Mailto and WhatsApp still open the guest's own composer. The status `opened_in_channel` is stored only after the guest confirms. A missed online slot is `failed`, not sent. The restaurant desk can mark `confirmed` or `declined` with a reason. A past request that was never confirmed becomes `expired`. A request is `sent` only after Gmail, Outlook, or WhatsApp Business accepts that exact message. Settings connects those accounts. Every send needs a confirmation, and the message leaves from the guest's account, never from `admin@dineai.com`. If the server has no provider credentials, the composer stays and the screen says so.
+
+Apply `supabase/migrations/20261218140000_taste_platform.sql` with `supabase db push` before using connected accounts or group dinners against Supabase. Group dinners are under Group. The share page is `/g/{token}`. Passport, wallet, and the travel planner are in the app nav. The wallet shows a reference code, not a camera QR. The menu advisor reads typed lines or listed highlights. The next-table countdown is inside the app.
 
 When a request is declined or a slot is gone, the next AI Match from that search is offered with the same date, party, and note. A slot watch notifies the guest if that time opens. It does not hold the table. Apply `supabase/migrations/20261218120000_reservation_loop.sql` with the rest of the history before using watches against Supabase.
 
@@ -173,7 +175,9 @@ Do not invent phone numbers, discounts, or ratings. The demo seed deals are not 
 - Confirm the promoted account can open `/admin` and that a normal account cannot.
 - Run a concierge search. Recommendations should return with the key unset, and explanations may be polished when `OPENAI_API_KEY` and `llm_explanations` are on.
 - Open a published restaurant and request a time. A slot is a hold only after the booking API returns it.
-- Draft a reservation handoff and confirm the screen does not say the message was sent. The reservations inbox should show "Composer opened".
+- Draft a reservation handoff and confirm the screen says "Composer opened". A connected send says "Sent from your account" only after the provider accepts it.
+- Open Group, create a dinner, and confirm the share link opens without asking the friend to sign in.
+- Plan a trip with two cities and confirm a city with no houses stays blank.
 - Decline a request from the partner desk, or book a time that is already full, and confirm the next AI Match keeps the same date, party, and note.
 - Save a restaurant and reload. The save should still be there.
 - If Stripe is configured, start Plus checkout with a test card and confirm the webhook updates the plan.

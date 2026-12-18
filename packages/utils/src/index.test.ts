@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { placeCategory } from "@dineai/config";
-import { addDays, easterSunday, generateSlots, haversineKm, isOpenAt, paginate, placeStatus, publicHoliday, reservationNote, reservationPolicyOf, reservationTemplateMessage, SPECIAL_REQUEST_MARK, tablePathOf, weekdayOf } from "./index";
+import { addDays, applyRefinement, easterSunday, generateSlots, haversineKm, isOpenAt, MARIENPLATZ, paginate, placeStatus, publicHoliday, reservationNote, reservationPolicyOf, reservationTemplateMessage, SPECIAL_REQUEST_MARK, tablePathOf, weekdayOf } from "./index";
 import type { OpeningHours } from "@dineai/types";
 
 const hours: OpeningHours = {
@@ -12,6 +12,33 @@ const hours: OpeningHours = {
   sat: [{ open: "18:00", close: "23:30" }],
   sun: null,
 };
+
+describe("refinement chips", () => {
+  const intent = {
+    rawQuery: "dinner",
+    budgetMax: 80,
+    features: [] as string[],
+    neighborhood: null as string | null,
+    maxDistanceKm: null as number | null,
+  };
+
+  it("lowers the ceiling and keeps a floor", () => {
+    expect(applyRefinement(intent, "cheaper").budgetMax).toBe(60);
+    expect(applyRefinement({ ...intent, budgetMax: 16 }, "cheaper").budgetMax).toBe(15);
+    expect(applyRefinement({ ...intent, budgetMax: null }, "cheaper").budgetMax).toBe(45);
+  });
+
+  it("pins Marienplatz, outdoor seating, and a short walk", () => {
+    const outdoor = applyRefinement(intent, "outdoor");
+    expect(outdoor.features).toContain("outdoor");
+    expect(outdoor.rawQuery).toContain("outdoor seating");
+    const square = applyRefinement(intent, "marienplatz");
+    expect(square.neighborhood).toBe("Altstadt");
+    expect(square.maxDistanceKm).toBe(2);
+    expect(MARIENPLATZ.latitude).toBeCloseTo(48.137, 2);
+    expect(applyRefinement(intent, "walking").maxDistanceKm).toBe(1.2);
+  });
+});
 
 describe("geo and dates", () => {
   it("measures a short walk across Marienplatz", () => {

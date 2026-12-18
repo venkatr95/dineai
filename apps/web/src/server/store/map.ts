@@ -20,6 +20,9 @@ import type {
   IngestionJob,
   PushToken,
   Referral,
+  ChannelConnection,
+  DiningGroup,
+  DiningGroupMember,
   ReservationRequest,
   RestaurantContact,
   SlotWatch,
@@ -578,6 +581,102 @@ export function slotWatchToRow(watch: SlotWatch): Row {
     status: watch.status,
     created_at: watch.createdAt,
     updated_at: watch.updatedAt,
+  };
+}
+
+export function channelConnectionFromRow(row: Row): ChannelConnection {
+  return {
+    id: s(row.id),
+    userId: s(row.user_id),
+    provider: s(row.provider) as ChannelConnection["provider"],
+    accountLabel: s(row.account_label),
+    status: s(row.status, "connected") as ChannelConnection["status"],
+    accessToken: s(row.access_token),
+    refreshToken: s(row.refresh_token),
+    expiresAt: nullable(row.expires_at),
+    createdAt: s(row.created_at),
+    updatedAt: s(row.updated_at),
+  };
+}
+
+export function channelConnectionToRow(row: ChannelConnection): Row {
+  return {
+    id: row.id,
+    user_id: row.userId,
+    provider: row.provider,
+    account_label: row.accountLabel,
+    status: row.status,
+    access_token: row.accessToken,
+    refresh_token: row.refreshToken,
+    expires_at: row.expiresAt,
+    created_at: row.createdAt,
+    updated_at: row.updatedAt,
+  };
+}
+
+export function diningGroupFromRow(row: Row): DiningGroup {
+  return {
+    id: s(row.id),
+    hostUserId: s(row.host_user_id),
+    title: s(row.title),
+    city: s(row.city),
+    date: nullable(row.visit_date)?.slice(0, 10) ?? null,
+    time: nullable(row.visit_time),
+    partySize: n(row.party_size, 2),
+    occasion: s(row.occasion),
+    shareToken: s(row.share_token),
+    status: s(row.status, "open") as DiningGroup["status"],
+    createdAt: s(row.created_at),
+    updatedAt: s(row.updated_at),
+  };
+}
+
+export function diningGroupToRow(row: DiningGroup): Row {
+  return {
+    id: row.id,
+    host_user_id: row.hostUserId,
+    title: row.title,
+    city: row.city,
+    visit_date: row.date,
+    visit_time: row.time,
+    party_size: row.partySize,
+    occasion: row.occasion,
+    share_token: row.shareToken,
+    status: row.status,
+    created_at: row.createdAt,
+    updated_at: row.updatedAt,
+  };
+}
+
+export function diningMemberFromRow(row: Row): DiningGroupMember {
+  return {
+    id: s(row.id),
+    groupId: s(row.group_id),
+    userId: nullable(row.user_id),
+    displayName: s(row.display_name),
+    dietary: arr(row.dietary),
+    budgetMax: row.budget_max == null ? null : n(row.budget_max, 0),
+    neighborhood: nullable(row.neighborhood),
+    cuisines: arr(row.cuisines),
+    atmospheres: arr(row.atmospheres),
+    voteRestaurantId: nullable(row.vote_restaurant_id),
+    createdAt: s(row.created_at),
+  };
+}
+
+export function diningMemberToRow(row: DiningGroupMember): Row {
+  return {
+    id: row.id,
+    group_id: row.groupId,
+    user_id: row.userId,
+    display_name: row.displayName,
+    dietary: row.dietary,
+    budget_max: row.budgetMax,
+    neighborhood: row.neighborhood,
+    cuisines: row.cuisines,
+    atmospheres: row.atmospheres,
+    vote_restaurant_id: row.voteRestaurantId,
+    created_at: row.createdAt,
   };
 }
 

@@ -3,7 +3,7 @@ import { FlatList, Image, Linking, Modal, Pressable, ScrollView, Text, TextInput
 import { useTranslation } from "react-i18next";
 import { CUISINES, LAUNCH_CITY, QUICK_PROMPTS, cuisineLabel, priceLabel } from "@dineai/config";
 import { CategoryBadge, CategoryTabs, ListPager, placeKind, useFoodBrowse } from "../browse";
-import { reservationNote, reservationPolicyOf } from "@dineai/utils";
+import { MARIENPLATZ, REFINEMENT_CHIPS, applyRefinement, reservationNote, reservationPolicyOf } from "@dineai/utils";
 import { PlaceFacts } from "../place-facts";
 import { ApiError, api, type TableFallback } from "../api";
 import { distanceKm, todayIso } from "../format";
@@ -12,7 +12,8 @@ import { loadMapbox } from "../mapbox";
 import { ExpoMapboxFallback } from "../components/ExpoMapboxFallback";
 import { FallbackPanel, ReservationChannelPicker, SlotWatchButton } from "../reservation";
 import { useNav, useSession } from "../state";
-import type { Booking, Card, Restaurant, Review, SearchResult, Slot } from "../types";
+import { captureSpeech } from "../voice";
+import type { Booking, Card, Restaurant, Review, SearchIntent, SearchResult, Slot } from "../types";
 import { useTheme } from "../theme";
 import { Back, Field, Ghost, Primary, Screen, Secondary, ScreenLoader, SkeletonCard, Spinner } from "../ui";
 
@@ -42,28 +43,40 @@ export function HomeScreen() {
   const [saved, setSaved] = useState<Record<string, boolean>>({});
   const matches = useFoodBrowse(result?.recommendations ?? [], recommendationCategory);
   const [reserve, setReserve] = useState<Card | null>(null);
+  const [nextTable, setNextTable] = useState<{ restaurantName: string; date: string; time: string; referenceCode: string; secondsLeft: number } | null>(null);
+  const [visitPrompt, setVisitPrompt] = useState<{ bookingId: string; restaurantName: string } | null>(null);
+  const [visitNote, setVisitNote] = useState<string | null>(null);
   const ran = useRef<string | null>(null);
 
   useEffect(() => {
     api<{ flags: { key: string; enabled: boolean }[] }>("/api/flags")
       .then((payload) => setVoice(payload.flags.some((flag) => flag.key === "voice_search" && flag.enabled)))
       .catch(() => undefined);
+    api<{ booking: typeof nextTable }>("/api/widget/next")
+      .then((result) => setNextTable(result.booking))
+      .catch(() => undefined);
+    void readDeviceLocation().then((location) => {
+      if (!location) return;
+      void api<{ prompt: typeof visitPrompt }>(`/api/visits/nearby?lat=${location.latitude}&lng=${location.longitude}`)
+        .then((result) => setVisitPrompt(result.prompt))
+        .catch(() => undefined);
+    });
   }, []);
 
   const search = useCallback(
-    async (text: string) => {
+    async (text: string, intent?: SearchIntent, pinned?: { latitude: number; longitude: number } | null) => {
       const trimmed = text.trim();
-      if (trimmed.length < 2) return;
+      if (trimmed.length < 2 && !intent) return;
       setLoading(true);
       setError(null);
-      let location: { latitude: number; longitude: number } | null = null;
-      if (locationString.trim()) location = await geocode(locationString);
-      if (!location && place) location = { latitude: place.latitude, longitude: place.longitude };
-      if (!location) location = await readDeviceLocation();
+      let location: { latitude: number; longitude: number } | null = pinned === undefined ? null : pinned;
+      if (location == null && locationString.trim()) location = await geocode(locationString);
+      if (location == null && !pinned && place) location = { latitude: place.latitude, longitude: place.longitude };
+      if (location == null && !pinned) location = await readDeviceLocation();
       try {
         const payload = await api<SearchResult>("/api/recommendations", {
           method: "POST",
-          body: JSON.stringify({ query: trimmed, location, language: i18n.language }),
+          body: JSON.stringify({ query: intent?.rawQuery || trimmed, location, intent, language: i18n.language }),
         });
         setResult(payload);
       } catch (reason) {
@@ -88,6 +101,43 @@ export function HomeScreen() {
   return (
     <Screen>
       <LocationChip />
+      {nextTable ? (
+        <Pressable style={styles.card} onPress={() => nav.push({ name: "bookings" })}>
+          <Text style={styles.eyebrow}>Next table</Text>
+          <Text style={styles.cardTitle}>{nextTable.restaurantName}</Text>
+          <Text style={styles.note}>
+            {nextTable.date} · {nextTable.time} · {nextTable.referenceCode} · {Math.floor(nextTable.secondsLeft / 3600)}h left
+          </Text>
+        </Pressable>
+      ) : null}
+      {visitPrompt ? (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Remember {visitPrompt.restaurantName}?</Text>
+          <Text style={styles.note}>You are near a place you already visited. This updates your taste profile.</Text>
+          <View style={styles.row}>
+            <Primary
+              compact
+              label="Yes"
+              onPress={() => {
+                void api<{ points: number }>("/api/visits/answer", { method: "POST", body: JSON.stringify({ bookingId: visitPrompt.bookingId, keep: true }) }).then((result) => {
+                  setVisitNote(result.points ? `Saved to your taste. +${result.points} points.` : "Saved to your taste.");
+                  setVisitPrompt(null);
+                });
+              }}
+            />
+            <Ghost
+              label="Not for me"
+              onPress={() => {
+                void api("/api/visits/answer", { method: "POST", body: JSON.stringify({ bookingId: visitPrompt.bookingId, keep: false }) }).then(() => {
+                  setVisitNote("Skipped. Your taste profile was updated.");
+                  setVisitPrompt(null);
+                });
+              }}
+            />
+          </View>
+        </View>
+      ) : null}
+      {visitNote ? <Text style={styles.note}>{visitNote}</Text> : null}
       <Text style={styles.eyebrow}>Concierge</Text>
       <Text style={styles.h1}>{t("home.where_eat")}</Text>
       <Text style={styles.note}>Tell me what kind of experience you&apos;re looking for.</Text>
@@ -110,7 +160,19 @@ export function HomeScreen() {
         />
         <View style={styles.between}>
           {voice ? (
-            <Ghost label="Speak" onPress={() => setVoiceHint(t("home.dictate"))} />
+            <Ghost
+              label="Speak"
+              onPress={() =>
+                captureSpeech(
+                  (text) => {
+                    setQuery(text);
+                    setVoiceHint(null);
+                    void search(text);
+                  },
+                  (message) => setVoiceHint(message),
+                )
+              }
+            />
           ) : (
             <Text style={[styles.note, { flex: 1 }]}>{t("home.dictate")}</Text>
           )}
@@ -130,6 +192,27 @@ export function HomeScreen() {
             <Text style={styles.chipText}>
               {prompt.emoji} {prompt.label}
             </Text>
+          </Pressable>
+        ))}
+      </View>
+      <View style={styles.chips}>
+        {REFINEMENT_CHIPS.map((chip) => (
+          <Pressable
+            key={chip.id}
+            style={styles.chip}
+            onPress={() => {
+              if (!result) {
+                const text = chip.id === "marienplatz" ? "dinner near Marienplatz" : chip.id === "outdoor" ? "outdoor seating tonight" : chip.id === "cheaper" ? "cheaper dinner tonight" : "walking distance dinner";
+                setQuery(text);
+                void search(text, undefined, chip.id === "marienplatz" ? MARIENPLATZ : undefined);
+                return;
+              }
+              const next = applyRefinement(result.intent, chip.id);
+              setQuery(next.rawQuery);
+              void search(next.rawQuery, next, chip.id === "marienplatz" ? MARIENPLATZ : chip.id === "walking" ? null : undefined);
+            }}
+          >
+            <Text style={styles.chipText}>{chip.label}</Text>
           </Pressable>
         ))}
       </View>
@@ -195,12 +278,18 @@ export function HomeScreen() {
                   ) : null}
                   {card.tablePath ? <Text style={styles.small}>{card.tablePath.label}</Text> : null}
                   <Text style={styles.small}>{card.summary}</Text>
+                  <Text style={styles.note}>Why this fits you</Text>
                   {card.reasons.map((reason) => (
                     <Text key={reason} style={styles.note}>
                       {reason}
                     </Text>
                   ))}
-                  {card.tradeoffs.length ? <Text style={styles.small}>Tradeoff: {card.tradeoffs.join(" ")}</Text> : null}
+                  {card.tradeoffs.length ? <Text style={styles.small}>Honest trade-off: {card.tradeoffs.join(" ")}</Text> : null}
+                  {card.offer ? (
+                    <Text style={styles.small}>
+                      Right now: {card.offer.title}. {card.offer.distanceKm} km away{card.offer.timeEnd ? ` until ${card.offer.timeEnd}` : ""}.
+                    </Text>
+                  ) : null}
                   <View style={styles.chips}>
                     {card.slots
                       .filter((slot) => slot.available)
@@ -559,7 +648,7 @@ export function DiscoverScreen() {
       maxToRenderPerBatch={10}
       windowSize={5}
       removeClippedSubviews={true}
-      ListFooterComponent={browse.pager.pages > 1 ? <ListPager pager={browse.pager} /> : null}
+      ListFooterComponent={browse.pager.pages > 1 ? <ListPager pager={browse.pager} /> : undefined}
       ListHeaderComponent={
         <View style={{ gap: 12, marginBottom: 12 }}>
           <LocationChip />
@@ -681,6 +770,7 @@ export function RestaurantScreen({
   searchId?: string;
 }) {
   const { styles, activeColors } = useTheme();
+  const nav = useNav();
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [slots, setSlots] = useState<Slot[]>([]);
@@ -792,6 +882,7 @@ export function RestaurantScreen({
       <Back label="Back" />
       {photo?.url ? <Image source={{ uri: photo.url }} style={[styles.photo, { borderRadius: 28 }]} accessibilityLabel={photo.alt || restaurant?.name} /> : null}
       <Text style={styles.h1}>{restaurant?.name ?? "Restaurant"}</Text>
+      <Ghost label="What should I order?" onPress={() => nav.push({ name: "menu", id })} />
       <Text style={styles.note}>
         {restaurant ? restaurant.cuisines.map(cuisineLabel).join(" · ") : ""} · {restaurant ? priceLabel(restaurant.priceLevel) : ""} ·{" "}
         {restaurant?.reviewCount ? `${restaurant.rating} · ${restaurant.reviewCount} guest reviews` : "New on DineAI"}

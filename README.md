@@ -90,11 +90,21 @@ Internal bookings (`bookingProvider: dineai`) build 30-minute slots from opening
 
 The reservation inbox at `/app/reservations` is one timeline for direct bookings, WhatsApp, email, phone, and slot watches. Statuses stay honest: a DineAI booking is `confirmed` only when the booking API holds the table; a composer handoff stays `opened_in_channel` until a provider reports delivery; the restaurant desk can mark `confirmed` or `declined` with a reason; a missed time is `failed`; a request whose night passed without confirmation becomes `expired`.
 
-Mailto and WhatsApp still open the guest's own composer. DineAI records `opened_in_channel` only after the guest confirms. The product does not mark a request `sent` unless a provider reports that. Gmail, Outlook, and the WhatsApp Business API are not connected, and messages are never sent from `admin@dineai.com`.
+Mailto and WhatsApp still open the guest's own composer. DineAI records `opened_in_channel` only after the guest confirms. A request becomes `sent` only after Gmail, Outlook, or the WhatsApp Business API accepts it. Connect those accounts in Settings. Each send needs an explicit confirmation, and the From address is the guest's own account. Nothing is sent from `admin@dineai.com` or `@dineai.app`. If the provider credentials are missing, the composer stays and the screen says the account is not configured.
+
+Set `GOOGLE_GMAIL_CLIENT_ID`, `GOOGLE_GMAIL_CLIENT_SECRET`, `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `WHATSAPP_BUSINESS_TOKEN`, and `WHATSAPP_PHONE_NUMBER_ID`. The OAuth redirect is `{APP_URL}/api/auth/channel/callback`. WhatsApp uses the server token only after that guest has a connected row and confirms the message. Apply `supabase/migrations/20261218140000_taste_platform.sql` with `supabase db push` before channel connections or group dinners are stored in Supabase.
 
 If a house declines or the booking API has no table, the inbox and the booking error return the next AI Match from that search, with the same date, party, and note. One tap books it when the house takes an online table, or opens the same draft when the path is WhatsApp, email, or phone. A guest can watch one time. The hourly reminder cron, and opening the inbox, notify them if that exact slot is free. The notification is not a hold.
 
 The `restaurant_availability` table is a seven-day cache for a party of two, refreshed by the sync cron. The booking path still calculates the slot live.
+
+Group dining lives at `/app/groups`. The host shares `/g/{token}`. A friend can join and vote without an account. The public board does not include email addresses. If no house covers every dietary need, the list says it is the closest overlap.
+
+The travel planner at `/app/travel` builds breakfast, lunch, and dinner for up to five cities. A city with no houses is left blank. The home screen shows the next confirmed table as an in-app countdown. That is not an operating-system widget or an iOS Live Activity. After a visit, the home screen can ask whether to remember the house. A yes adds five loyalty points once.
+
+`/app/passport` is computed from bookings and loyalty. `/app/wallet` shows the booking reference as text (`dineai:{code}`). Staff read the code. Scanning it does not redeem an offer. The menu advisor reads pasted lines, or the house highlights when the box is empty. It does not read a photo and it does not invent dishes.
+
+Context offers appear on a match only when the published deal's membership, party, weekday, and time rules pass and the house is within 2.5 km. Concierge chips (cheaper, outdoor, Marienplatz, walking distance) re-run the same search.
 
 ## Mobile
 
@@ -104,7 +114,7 @@ npm run dev:mobile
 
 Set `EXPO_PUBLIC_API_URL` in `apps/mobile/.env` to the machine running the web API. A device cannot use `localhost` for your computer; use the LAN address. On Android emulator, `http://10.0.2.2:3000` reaches the host.
 
-Voice search uses the keyboard microphone. Push registration needs an EAS project id in `apps/mobile/app.json` (`extra.eas.projectId`). Until that is set, the app skips push and everything else still works.
+Voice search on the web uses the browser speech recognizer. The mobile app uses `SpeechRecognition` when the runtime provides it. This Expo build does not ship a native recognizer, so Speak asks the guest to type the request. Push registration needs an EAS project id in `apps/mobile/app.json` (`extra.eas.projectId`). Until that is set, the app skips push and everything else still works. Home-screen widgets and Live Activities are not in the native target. The next-table card is in the app. A nearby visit prompt uses a foreground location check, not a background geofence. Profile holds group dining, the food passport, the wallet, and send accounts. A friend joins from Group → Open invite, or by opening `dineai://g/{token}`. That screen works without an account. OAuth for Gmail and Outlook opens in the browser, and the account list reloads when you come back.
 
 An account with role `admin` sees **Admin** on Profile. That screen uses the same admin APIs as the web desk: catalog search, restaurant edit, reviews, contacts, flags, bookings, offers, loyalty, people, and disputes.
 

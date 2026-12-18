@@ -5,7 +5,7 @@ export default function TravelPage() {
     <>
       <h1 className="serif text-5xl text-plum">Travel planner</h1>
       <p className="mt-2 max-w-xl text-muted">
-        One dinner a night in Munich, varied so you do not repeat the same kitchen. Other cities are on the waitlist.
+        Breakfast, lunch, and dinner for each day. Name more than one city and the days rotate through them. A city with no houses yet is left blank.
       </p>
       <div className="mt-6">
         <TravelForm />

@@ -51,8 +51,14 @@ export function explainMatch(input: {
     reasons.push(`The usual spend, about €${mid}, sits near your €${taste.averageSpend} habit.`);
   }
 
-  if (intent.features.includes("wine") && restaurant.features.includes("wine")) {
-    reasons.push("The list is built around wine, which you asked for.");
+  if (restaurant.atmospheres.includes("quiet") && (intent.atmospheres.includes("quiet") || (taste.atmospheres.quiet ?? 0) > 0.4)) {
+    reasons.push("Matches your quiet-seating preference.");
+  }
+  if (intent.features.includes("wine") && (restaurant.features.includes("wine") || restaurant.atmospheres.includes("wine-focused") || restaurant.cuisines.includes("wine-bar"))) {
+    reasons.push("Matches your love for wine.");
+  }
+  if (intent.features.includes("outdoor") && restaurant.features.includes("outdoor")) {
+    reasons.push("Matches your ask for outdoor seating.");
   }
 
   if (restaurant.neighborhood && intent.neighborhood === restaurant.neighborhood) {
@@ -64,6 +70,9 @@ export function explainMatch(input: {
   }
   if (breakdown.atmosphere < 45 && intent.atmospheres.includes("quiet") && restaurant.atmospheres.includes("lively")) {
     tradeoffs.push("The room runs lively, which cuts against a quiet night.");
+  }
+  if (intent.date && weekdayOf(intent.date) === "fri" && restaurant.atmospheres.includes("lively")) {
+    tradeoffs.push("This room is tagged lively, so a Friday is usually louder.");
   }
   if (breakdown.price < 50 && intent.budgetMax != null && restaurant.typicalSpendMax > intent.budgetMax) {
     tradeoffs.push(
@@ -93,6 +102,11 @@ export function explainMatch(input: {
     : uniqueReasons.slice(0, 2).join(" ");
 
   return { summary, reasons: uniqueReasons, tradeoffs: uniqueTradeoffs };
+}
+
+function weekdayOf(iso: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
+  return ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][new Date(`${iso}T12:00:00Z`).getUTCDay()] ?? null;
 }
 
 function dedupe(items: string[]): string[] {

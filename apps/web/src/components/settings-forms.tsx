@@ -195,8 +195,11 @@ export function BillingPanel({ plan, demo }: { plan: string; demo: boolean }) {
   );
 }
 
+type Meal = { restaurant: { id: string; name: string }; summary: string; matchScore: number; time: string } | null;
+type Day = { date: string; city: string; note: string | null; meals: { breakfast: Meal; lunch: Meal; dinner: Meal } };
+
 export function TravelForm() {
-  const [plan, setPlan] = useState<{ date: string; recommendation: { restaurant: { name: string }; summary: string; matchScore: number } | null }[] | null>(null);
+  const [days, setDays] = useState<Day[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   return (
     <div>
@@ -205,18 +208,23 @@ export function TravelForm() {
         onSubmit={async (event) => {
           event.preventDefault();
           const form = new FormData(event.currentTarget);
+          const cities = String(form.get("cities") || "Munich")
+            .split(",")
+            .map((city) => city.trim())
+            .filter(Boolean);
           try {
-            const result = await api<{ nights: NonNullable<typeof plan> }>("/api/travel", {
+            const result = await api<{ days: Day[] }>("/api/travel", {
               method: "POST",
               body: JSON.stringify({
                 startDate: form.get("startDate"),
                 nights: Number(form.get("nights")),
                 partySize: Number(form.get("partySize")),
                 notes: form.get("notes"),
-                city: "Munich",
+                city: cities[0] ?? "Munich",
+                cities,
               }),
             });
-            setPlan(result.nights);
+            setDays(result.days);
             setError(null);
           } catch (reason) {
             setError(reason instanceof ApiError ? reason.message : "Could not plan the trip.");
@@ -224,12 +232,16 @@ export function TravelForm() {
         }}
       >
         <label className="block text-sm">
-          First night
+          First day
           <input name="startDate" type="date" required className="mt-1 w-full rounded-2xl border border-line px-3 py-2" />
         </label>
         <label className="block text-sm">
-          Nights
+          Days
           <input name="nights" type="number" min={1} max={7} defaultValue={3} className="mt-1 w-full rounded-2xl border border-line px-3 py-2" />
+        </label>
+        <label className="block text-sm">
+          Cities
+          <input name="cities" defaultValue="Munich" placeholder="Munich, Berlin" className="mt-1 w-full rounded-2xl border border-line px-3 py-2" />
         </label>
         <label className="block text-sm">
           Party
@@ -240,24 +252,35 @@ export function TravelForm() {
           <input name="notes" placeholder="Quiet, one splurge, one casual" className="mt-1 w-full rounded-2xl border border-line px-3 py-2" />
         </label>
         <button className="rounded-full bg-coral px-4 py-2 text-sm text-white" type="submit">
-          Plan the dinners
+          Plan the days
         </button>
       </form>
       {error ? <p className="mt-3 text-sm text-coral">{error}</p> : null}
       <ol className="mt-6 space-y-3">
-        {plan?.map((night) => (
-          <li key={night.date} className="rounded-3xl bg-white p-4">
-            <p className="text-sm text-muted">{night.date}</p>
-            {night.recommendation ? (
-              <>
-                <p className="serif text-2xl text-plum">
-                  {night.recommendation.matchScore}% · {night.recommendation.restaurant.name}
-                </p>
-                <p className="text-sm">{night.recommendation.summary}</p>
-              </>
-            ) : (
-              <p>No table that night.</p>
-            )}
+        {days?.map((day) => (
+          <li key={day.date} className="rounded-3xl bg-white p-4">
+            <p className="text-sm text-muted">
+              {day.date} · {day.city}
+            </p>
+            {day.note ? <p className="text-sm">{day.note}</p> : null}
+            {(["breakfast", "lunch", "dinner"] as const).map((meal) => {
+              const pick = day.meals[meal];
+              return (
+                <div key={meal} className="mt-3">
+                  <p className="text-xs uppercase tracking-wide text-muted">{meal}</p>
+                  {pick ? (
+                    <a className="block" href={`/app/restaurants/${pick.restaurant.id}?date=${day.date}&time=${pick.time}&party=2`}>
+                      <p className="serif text-2xl text-plum">
+                        {pick.matchScore}% · {pick.restaurant.name}
+                      </p>
+                      <p className="text-sm">{pick.summary}</p>
+                    </a>
+                  ) : (
+                    <p className="text-sm">No table for {meal}.</p>
+                  )}
+                </div>
+              );
+            })}
           </li>
         ))}
       </ol>
