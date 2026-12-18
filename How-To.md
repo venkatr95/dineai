@@ -176,7 +176,7 @@ Do not invent phone numbers, discounts, or ratings. The demo seed deals are not 
 - Run a concierge search. Recommendations should return with the key unset, and explanations may be polished when `OPENAI_API_KEY` and `llm_explanations` are on.
 - Open a published restaurant and request a time. A slot is a hold only after the booking API returns it.
 - Draft a reservation handoff and confirm the screen says "Composer opened". A connected send says "Sent from your account" only after the provider accepts it.
-- Open Group, create a dinner, and confirm the share link opens without asking the friend to sign in.
+- Open Group, create a dinner, and confirm the share link opens without asking the friend to sign in. On the phone, paste that link under Group → Open invite, or open `dineai://g/{token}`.
 - Plan a trip with two cities and confirm a city with no houses stays blank.
 - Decline a request from the partner desk, or book a time that is already full, and confirm the next AI Match keeps the same date, party, and note.
 - Save a restaurant and reload. The save should still be there.

@@ -97,7 +97,7 @@ function Root() {
     };
   }, [enter]);
 
-  const openGroupUrl = useCallback((url: string | null) => {
+  const openGroupUrl = useCallback((url: string | null | undefined) => {
     if (!url) return;
     const token = groupTokenFromUrl(url);
     if (!token) return;
