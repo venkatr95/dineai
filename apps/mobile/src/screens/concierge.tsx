@@ -5,12 +5,12 @@ import { CUISINES, LAUNCH_CITY, QUICK_PROMPTS, cuisineLabel, priceLabel } from "
 import { CategoryBadge, CategoryTabs, ListPager, placeKind, useFoodBrowse } from "../browse";
 import { reservationNote, reservationPolicyOf } from "@dineai/utils";
 import { PlaceFacts } from "../place-facts";
-import { ApiError, api } from "../api";
+import { ApiError, api, type TableFallback } from "../api";
 import { distanceKm, todayIso } from "../format";
 import { LocationChip, geocode, readDeviceLocation, usePlace } from "../location";
 import { loadMapbox } from "../mapbox";
 import { ExpoMapboxFallback } from "../components/ExpoMapboxFallback";
-import { ReservationChannelPicker } from "../reservation";
+import { FallbackPanel, ReservationChannelPicker, SlotWatchButton } from "../reservation";
 import { useNav, useSession } from "../state";
 import type { Booking, Card, Restaurant, Review, SearchResult, Slot } from "../types";
 import { useTheme } from "../theme";
@@ -261,6 +261,7 @@ export function HomeScreen() {
           card={reserve}
           date={result.intent.date}
           partySize={result.intent.partySize ?? 2}
+          requestedTime={result.intent.time}
           searchId={result.searchId}
           onClose={() => setReserve(null)}
         />
@@ -322,12 +323,14 @@ function ReserveSheet({
   card,
   date,
   partySize,
+  requestedTime,
   searchId,
   onClose,
 }: {
   card: Card;
   date: string | null;
   partySize: number;
+  requestedTime: string | null;
   searchId: string;
   onClose: () => void;
 }) {
@@ -338,8 +341,35 @@ function ReserveSheet({
   const [party, setParty] = useState(String(partySize));
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [fallback, setFallback] = useState<TableFallback | null>(null);
   const [bookingId, setBookingId] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const missedTime = Boolean(requestedTime && !card.slots.some((slot) => slot.available && slot.time === requestedTime));
+
+  useEffect(() => {
+    if (!missedTime || !requestedTime) return;
+    let active = true;
+    api<{ fallback: TableFallback | null }>("/api/reservation-fallback", {
+      method: "POST",
+      body: JSON.stringify({
+        restaurantId: card.restaurant.id,
+        date: when,
+        time: requestedTime,
+        partySize: Number(party) || 2,
+        occasion: notes,
+        searchId,
+      }),
+    })
+      .then((result) => {
+        if (active) setFallback(result.fallback);
+      })
+      .catch(() => {
+        if (active) setFallback(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [missedTime, requestedTime, card.restaurant.id, when, party, notes, searchId]);
 
   async function submit() {
     setPending(true);
@@ -359,6 +389,7 @@ function ReserveSheet({
       setBookingId(result.booking.id);
     } catch (reason) {
       setError(reason instanceof ApiError ? reason.message : "Could not reserve.");
+      if (reason instanceof ApiError && reason.fallback) setFallback(reason.fallback);
     } finally {
       setPending(false);
     }
@@ -405,8 +436,24 @@ function ReserveSheet({
                 time={time}
                 partySize={Number(party) || 2}
                 occasion={notes}
+                searchId={searchId}
                 onBookOnline={() => void submit()}
               />
+              {missedTime ? <Text style={styles.note}>{requestedTime} is not open here.</Text> : null}
+              {fallback ? (
+                <FallbackPanel
+                  fallback={fallback}
+                  origin={{
+                    restaurantId: card.restaurant.id,
+                    restaurantName: card.restaurant.name,
+                    date: when,
+                    time: requestedTime || time,
+                    partySize: Number(party) || 2,
+                    occasion: notes,
+                    searchId,
+                  }}
+                />
+              ) : null}
               {pending ? <Text style={styles.note}>Holding the table…</Text> : null}
               {error ? <Text style={styles.error}>{error}</Text> : null}
             </View>
@@ -616,15 +663,32 @@ export function SavedScreen() {
   );
 }
 
-export function RestaurantScreen({ id, channel }: { id: string; channel?: "whatsapp" | "email" | "phone" }) {
+export function RestaurantScreen({
+  id,
+  channel,
+  date,
+  time,
+  partySize,
+  occasion,
+  searchId,
+}: {
+  id: string;
+  channel?: "whatsapp" | "email" | "phone";
+  date?: string;
+  time?: string;
+  partySize?: number;
+  occasion?: string;
+  searchId?: string;
+}) {
   const { styles, activeColors } = useTheme();
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [slots, setSlots] = useState<Slot[]>([]);
-  const [when, setWhen] = useState(todayIso());
-  const [party, setParty] = useState("2");
+  const [when, setWhen] = useState(date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : todayIso());
+  const [party, setParty] = useState(String(partySize && partySize > 0 ? partySize : 2));
   const [selectedTime, setSelectedTime] = useState<string | null>(null);
-  const [notes, setNotes] = useState("");
+  const [notes, setNotes] = useState(occasion ?? "");
+  const [fallback, setFallback] = useState<TableFallback | null>(null);
   const [bookingRef, setBookingRef] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [pending, setPending] = useState(false);
@@ -644,7 +708,8 @@ export function RestaurantScreen({ id, channel }: { id: string; channel?: "whats
         setRestaurant(result.restaurant);
         setReviews(result.reviews ?? []);
         setSlots(result.slots ?? []);
-        if (result.date) setWhen(result.date);
+        if (!date && result.date) setWhen(result.date);
+        if (time && (result.slots ?? []).some((slot) => slot.available && slot.time === time)) setSelectedTime(time);
       })
       .catch(() => setMessage("Could not open this house."))
       .finally(() => setPageLoading(false));
@@ -676,6 +741,7 @@ export function RestaurantScreen({ id, channel }: { id: string; channel?: "whats
           partySize: Number(party) || 2,
           notes,
           dealId: dealId || undefined,
+          searchId,
           idempotencyKey: bookingKey.current,
         }),
       });
@@ -683,6 +749,7 @@ export function RestaurantScreen({ id, channel }: { id: string; channel?: "whats
       await load(when, party);
     } catch (reason) {
       setMessage(reason instanceof ApiError ? reason.message : "Could not reserve.");
+      setFallback(reason instanceof ApiError ? reason.fallback : null);
     } finally {
       setPending(false);
     }
@@ -692,6 +759,31 @@ export function RestaurantScreen({ id, channel }: { id: string; channel?: "whats
   const maps = restaurant ? `https://www.google.com/maps/dir/?api=1&destination=${restaurant.latitude},${restaurant.longitude}` : "";
   const openSlots = slots.filter((slot) => slot.available);
   const policy = restaurant ? reservationPolicyOf(restaurant) : "required";
+
+  useEffect(() => {
+    if (openSlots.length > 0) return;
+    let active = true;
+    api<{ fallback: TableFallback | null }>("/api/reservation-fallback", {
+      method: "POST",
+      body: JSON.stringify({
+        restaurantId: id,
+        date: when,
+        time: time || "20:00",
+        partySize: Number(party) || 2,
+        occasion: notes,
+        searchId,
+      }),
+    })
+      .then((result) => {
+        if (active) setFallback(result.fallback);
+      })
+      .catch(() => {
+        if (active) setFallback(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [openSlots.length, id, when, party, time, notes, searchId]);
 
   if (pageLoading) return <ScreenLoader label="Loading restaurant..." />;
 
@@ -786,6 +878,20 @@ export function RestaurantScreen({ id, channel }: { id: string; channel?: "whats
           ) : null}
           <Field label="Special requests or notes (optional)" value={notes} onChangeText={setNotes} multiline placeholder="Anniversary, dietary restrictions..." />
           {message ? <Text style={styles.error}>{message}</Text> : null}
+          {fallback ? (
+            <FallbackPanel
+              fallback={fallback}
+              origin={{
+                restaurantId: id,
+                restaurantName: restaurant?.name ?? "this house",
+                date: when,
+                time: selectedTime,
+                partySize: Number(party) || 2,
+                occasion: notes,
+                searchId,
+              }}
+            />
+          ) : null}
           <Primary label={pending ? "Confirming..." : "Confirm Reservation"} onPress={() => void book()} disabled={pending} />
           <Ghost label="Back" onPress={() => { setSelectedTime(null); setMessage(null); }} />
         </View>
@@ -813,7 +919,11 @@ export function RestaurantScreen({ id, channel }: { id: string; channel?: "whats
           />
           <View style={styles.chips}>
             {openSlots.length === 0 ? (
-              <Text style={styles.note}>No open tables that day.</Text>
+              <View style={{ gap: 8 }}>
+                <Text style={styles.note}>No open tables that day.</Text>
+                <SlotWatchButton restaurantId={id} date={when} time={time || "20:00"} partySize={Number(party) || 2} occasion={notes} searchId={searchId} label={`Tell me if ${time || "20:00"} opens`} />
+                {fallback ? <FallbackPanel fallback={fallback} /> : null}
+              </View>
             ) : (
               openSlots.map((slot) => (
                 <Pressable key={slot.time} style={[styles.chip, styles.chipFill]} onPress={() => setSelectedTime(slot.time)}>
@@ -855,6 +965,7 @@ export function RestaurantScreen({ id, channel }: { id: string; channel?: "whats
           occasion={notes || null}
           reservationPolicy={policy}
           initialChannel={channel}
+          searchId={searchId}
           onBookOnline={() => {
             setHoldTable(true);
             setMessage(selectedTime ? "Confirm the reservation above." : "Pick an open time above to book online.");

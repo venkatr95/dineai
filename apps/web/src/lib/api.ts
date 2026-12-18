@@ -1,4 +1,25 @@
+export interface TableFallback {
+  restaurantId: string;
+  restaurantName: string;
+  position: number;
+  matchScore: number;
+  summary: string;
+  date: string;
+  time: string;
+  requestedTime: string;
+  partySize: number;
+  occasion: string;
+  searchId: string | null;
+  sameTime: boolean;
+  bookable: boolean;
+  channel: "direct" | "whatsapp" | "email" | "phone" | "walk_in" | "ask";
+  channelLabel: string;
+  href: string;
+}
+
 export class ApiError extends Error {
+  fallback: TableFallback | null = null;
+
   constructor(
     message: string,
     public code?: string,
@@ -20,9 +41,12 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   if (response.status === 204) return undefined as T;
   const data = (await response.json().catch(() => ({}))) as {
     error?: { message?: string; code?: string };
+    fallback?: TableFallback | null;
   };
   if (!response.ok) {
-    throw new ApiError(data.error?.message || "Request failed", data.error?.code, response.status);
+    const error = new ApiError(data.error?.message || "Request failed", data.error?.code, response.status);
+    error.fallback = data.fallback?.restaurantId ? data.fallback : null;
+    throw error;
   }
   return data as T;
 }

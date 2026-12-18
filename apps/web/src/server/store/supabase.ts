@@ -23,6 +23,7 @@ import type {
   PushToken,
   Referral,
   ReservationRequest,
+  SlotWatch,
   RestaurantContact,
   Review,
   SearchRecord,
@@ -68,6 +69,8 @@ import {
   referralFromRow,
   reservationRequestFromRow,
   reservationRequestToRow,
+  slotWatchFromRow,
+  slotWatchToRow,
   restaurantContactFromRow,
   restaurantContactToRow,
   restaurantFromRow,
@@ -237,6 +240,7 @@ export class SupabaseStore implements Store {
   async deleteRestaurant(id: string) {
     const steps = [
       this.db.from("redemptions").delete().eq("restaurant_id", id),
+      this.db.from("slot_watches").delete().eq("restaurant_id", id),
       this.db.from("reservation_requests").delete().eq("restaurant_id", id),
       this.db.from("bookings").delete().eq("restaurant_id", id),
       this.db.from("restaurants").delete().eq("id", id),
@@ -637,6 +641,7 @@ export class SupabaseStore implements Store {
       restaurantContacts: await this.listRestaurantContacts().catch(() => []),
       userContactPreferences: [],
       reservationRequests: await this.listReservationRequests().catch(() => []),
+      slotWatches: await this.listSlotWatches().catch(() => []),
       deals: await this.listDeals().catch(() => []),
       dealVersions: [],
       redemptions: await this.listRedemptions().catch(() => []),
@@ -686,6 +691,7 @@ export class SupabaseStore implements Store {
     if (patch.subject !== undefined) row.subject = patch.subject;
     if (patch.externalReference !== undefined) row.external_reference = patch.externalReference;
     if (patch.recipient !== undefined) row.recipient = patch.recipient;
+    if (patch.searchId !== undefined) row.search_id = patch.searchId;
     const { error } = await this.db.from('reservation_requests').update(row).eq('id', id);
     if (error) throw new Error(error.message);
   }
@@ -704,6 +710,35 @@ export class SupabaseStore implements Store {
   }
   async deleteReservationRequest(id: string) {
     const { error } = await this.db.from('reservation_requests').delete().eq('id', id);
+    if (error) throw new Error(error.message);
+  }
+
+  async addSlotWatch(watch: SlotWatch) {
+    const { error } = await this.db.from("slot_watches").insert(slotWatchToRow(watch));
+    if (error) throw new Error(error.message);
+  }
+  async updateSlotWatch(id: string, patch: Partial<SlotWatch>) {
+    const row: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (patch.status !== undefined) row.status = patch.status;
+    if (patch.occasion !== undefined) row.occasion = patch.occasion;
+    const { error } = await this.db.from("slot_watches").update(row).eq("id", id);
+    if (error) throw new Error(error.message);
+  }
+  async getSlotWatch(id: string) {
+    const { data, error } = await this.db.from("slot_watches").select("*").eq("id", id).maybeSingle();
+    if (error) throw new Error(error.message);
+    return data ? slotWatchFromRow(data as Row) : null;
+  }
+  async listSlotWatches(filter?: { userId?: string; restaurantId?: string }) {
+    let query = this.db.from("slot_watches").select("*").order("created_at", { ascending: false });
+    if (filter?.userId) query = query.eq("user_id", filter.userId);
+    if (filter?.restaurantId) query = query.eq("restaurant_id", filter.restaurantId);
+    const { data, error } = await query;
+    if (error) throw new Error(error.message);
+    return ((data ?? []) as Row[]).map(slotWatchFromRow);
+  }
+  async deleteSlotWatch(id: string) {
+    const { error } = await this.db.from("slot_watches").delete().eq("id", id);
     if (error) throw new Error(error.message);
   }
 

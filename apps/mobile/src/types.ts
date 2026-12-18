@@ -65,7 +65,7 @@ export type Card = {
 
 export type SearchResult = {
   searchId: string;
-  intent: { date: string | null; partySize: number | null };
+  intent: { date: string | null; partySize: number | null; time: string | null };
   relaxed: boolean;
   recommendations: Card[];
 };
@@ -95,7 +95,7 @@ export type Screen =
   | { name: "discover" }
   | { name: "saved" }
   | { name: "profile" }
-  | { name: "restaurant"; id: string; channel?: "whatsapp" | "email" | "phone" }
+  | { name: "restaurant"; id: string; channel?: "whatsapp" | "email" | "phone"; date?: string; time?: string; partySize?: number; occasion?: string; searchId?: string }
   | { name: "bookings" }
   | { name: "booking"; id: string }
   | { name: "deals" }

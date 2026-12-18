@@ -88,7 +88,11 @@ The seed catalog is fictional houses in real Munich neighbourhoods. Tests use th
 
 Internal bookings (`bookingProvider: dineai`) build 30-minute slots from opening hours, a seeded occupancy, and holds. Capacity is four covers. Guests can cancel until the visit starts. A cancellation inside three hours adds a 1 EUR note. Admins can cancel after the start from Admin → Bookings. External houses post to `BOOKING_API_URL` with `BOOKING_PROVIDER_SECRET`, or return a handoff when only `bookingUrl` is set.
 
-Mailto and WhatsApp reservation buttons open the guest's own composer. DineAI records that the composer was opened (`opened_in_channel`) only after the guest confirms. The product does not mark a request sent or confirmed unless a provider reports that. Gmail, Outlook, and the WhatsApp Business API are not connected.
+The reservation inbox at `/app/reservations` is one timeline for direct bookings, WhatsApp, email, phone, and slot watches. Statuses stay honest: a DineAI booking is `confirmed` only when the booking API holds the table; a composer handoff stays `opened_in_channel` until a provider reports delivery; the restaurant desk can mark `confirmed` or `declined` with a reason; a missed time is `failed`; a request whose night passed without confirmation becomes `expired`.
+
+Mailto and WhatsApp still open the guest's own composer. DineAI records `opened_in_channel` only after the guest confirms. The product does not mark a request `sent` unless a provider reports that. Gmail, Outlook, and the WhatsApp Business API are not connected, and messages are never sent from `admin@dineai.com`.
+
+If a house declines or the booking API has no table, the inbox and the booking error return the next AI Match from that search, with the same date, party, and note. One tap books it when the house takes an online table, or opens the same draft when the path is WhatsApp, email, or phone. A guest can watch one time. The hourly reminder cron, and opening the inbox, notify them if that exact slot is free. The notification is not a hold.
 
 The `restaurant_availability` table is a seven-day cache for a party of two, refreshed by the sync cron. The booking path still calculates the slot live.
 

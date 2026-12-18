@@ -12,7 +12,7 @@ export default async function ReservationsPage() {
     <>
       <h1 className="serif text-5xl text-plum">Reservations</h1>
       <p className="mt-2 text-sm text-muted">
-        WhatsApp and email requests you&apos;ve sent to restaurants.
+        Direct bookings, WhatsApp, email, calls, and tables you are watching. A composer opening is not a confirmation.
       </p>
       <div className="mt-6">
         <ReservationInbox />

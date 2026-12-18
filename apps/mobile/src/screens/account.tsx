@@ -788,7 +788,7 @@ export function ReservationsScreen() {
     <Screen>
       <Back />
       <Text style={styles.h1}>Reservations</Text>
-      <Text style={styles.note}>WhatsApp and email requests you&apos;ve sent to restaurants.</Text>
+      <Text style={styles.note}>Direct bookings, WhatsApp, email, calls, and tables you are watching. Opening a composer is not a confirmation.</Text>
       <ReservationInbox />
     </Screen>
   );

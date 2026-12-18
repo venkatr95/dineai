@@ -8,7 +8,7 @@ import {
   type ReservationPolicy,
   type ReservationTemplateId,
 } from "@dineai/utils";
-import { ApiError, api } from "./api";
+import { ApiError, api, type TableFallback } from "./api";
 import { formatWhen } from "./format";
 import { useNav } from "./state";
 import { useTheme } from "./theme";
@@ -29,17 +29,6 @@ type RestaurantContact = {
 
 type MessageDraft = { message: string; subject: string; aiGenerated: boolean };
 
-type ReservationRequest = {
-  id: string;
-  restaurantId: string;
-  restaurantName: string;
-  channel: string;
-  status: string;
-  requestedDate: string | null;
-  requestedTime: string | null;
-  partySize: number | null;
-};
-
 type Channel = "direct" | "whatsapp" | "email" | "phone";
 
 const STATUS_ICONS: Record<string, string> = {
@@ -54,6 +43,7 @@ const STATUS_ICONS: Record<string, string> = {
   expired: "⏰",
   cancelled: "🚫",
   failed: "⚠️",
+  completed: "✓",
 };
 
 function MessageBody({ text }: { text: string }) {
@@ -92,20 +82,6 @@ function TemplateChoices({
   );
 }
 
-const STATUS_LABELS: Record<string, string> = {
-  draft: "Draft",
-  awaiting_user_approval: "Waiting for your approval",
-  opened_in_channel: "Composer opened — not confirmed",
-  awaiting_confirmation: "Awaiting confirmation",
-  awaiting_restaurant_response: "Waiting for the restaurant",
-  sent: "Delivery verified",
-  confirmed: "Restaurant confirmed",
-  declined: "Declined",
-  expired: "Expired",
-  cancelled: "Cancelled",
-  failed: "Failed",
-};
-
 export function ReservationChannelPicker({
   restaurantId,
   restaurantName,
@@ -116,6 +92,7 @@ export function ReservationChannelPicker({
   onBookOnline,
   reservationPolicy = "required",
   initialChannel,
+  searchId,
 }: {
   restaurantId: string;
   restaurantName: string;
@@ -126,6 +103,7 @@ export function ReservationChannelPicker({
   onBookOnline: () => void;
   reservationPolicy?: ReservationPolicy;
   initialChannel?: "whatsapp" | "email" | "phone";
+  searchId?: string | null;
 }) {
   const { styles } = useTheme();
   const [contact, setContact] = useState<RestaurantContact | null>(null);
@@ -168,6 +146,7 @@ export function ReservationChannelPicker({
         date={date}
         time={time}
         partySize={partySize}
+        searchId={searchId}
         onBack={() => setSelected(null)}
       />
     );
@@ -184,6 +163,7 @@ export function ReservationChannelPicker({
         time={time}
         partySize={partySize}
         occasion={occasion}
+        searchId={searchId}
         onBack={() => setSelected(null)}
       />
     );
@@ -281,6 +261,7 @@ function PhoneHandoff({
   date,
   time,
   partySize,
+  searchId,
   onBack,
 }: {
   restaurantId: string;
@@ -289,6 +270,7 @@ function PhoneHandoff({
   date: string | null;
   time: string | null;
   partySize: number;
+  searchId?: string | null;
   onBack: () => void;
 }) {
   const { styles, activeColors } = useTheme();
@@ -311,6 +293,7 @@ function PhoneHandoff({
           requestedDate: date,
           requestedTime: time,
           partySize,
+          searchId,
         }),
       });
       setDone(true);
@@ -359,6 +342,7 @@ function MessageDraft({
   time,
   partySize,
   occasion,
+  searchId,
   onBack,
 }: {
   restaurantId: string;
@@ -369,6 +353,7 @@ function MessageDraft({
   time: string | null;
   partySize: number;
   occasion?: string | null;
+  searchId?: string | null;
   onBack: () => void;
 }) {
   const { styles, activeColors } = useTheme();
@@ -463,6 +448,7 @@ function MessageDraft({
           requestedTime: time,
           partySize,
           specialRequests,
+          searchId,
         }),
       });
       setStep("done");
@@ -598,57 +584,260 @@ function MessageDraft({
   );
 }
 
-export function ReservationInbox() {
-  const { styles, activeColors } = useTheme();
+type InboxItem = {
+  id: string;
+  kind: "booking" | "request" | "watch";
+  restaurantId: string;
+  restaurantName: string;
+  channel: string;
+  status: string;
+  label: string;
+  detail: string;
+  date: string | null;
+  time: string | null;
+  partySize: number | null;
+  occasion: string;
+  href: string | null;
+  cancellable: boolean;
+  fallback: TableFallback | null;
+};
+
+function openFallback(nav: ReturnType<typeof useNav>, fallback: TableFallback) {
+  const channel = fallback.channel === "whatsapp" || fallback.channel === "email" || fallback.channel === "phone" ? fallback.channel : undefined;
+  nav.push({
+    name: "restaurant",
+    id: fallback.restaurantId,
+    channel,
+    date: fallback.date,
+    time: fallback.time,
+    partySize: fallback.partySize,
+    occasion: fallback.occasion,
+    searchId: fallback.searchId ?? undefined,
+  });
+}
+
+export function FallbackPanel({
+  fallback,
+  origin,
+}: {
+  fallback: TableFallback;
+  origin?: { restaurantId: string; restaurantName: string; date: string; time: string; partySize: number; occasion?: string; searchId?: string | null };
+}) {
+  const { styles } = useTheme();
   const nav = useNav();
-  const [requests, setRequests] = useState<ReservationRequest[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [pending, setPending] = useState(false);
+  const [reference, setReference] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    api<{ requests: ReservationRequest[] }>("/api/reservation-requests")
-      .then((res) => setRequests(res.requests))
-      .catch(() => setRequests([]))
-      .finally(() => setLoading(false));
-  }, []);
-
-  async function cancel(id: string) {
-    await api(`/api/reservation-requests/${id}`, { method: "PATCH", body: JSON.stringify({ status: "cancelled" }) });
-    setRequests((prev) => prev.map((row) => (row.id === id ? { ...row, status: "cancelled" } : row)));
+  async function book() {
+    setPending(true);
+    setError(null);
+    try {
+      const result = await api<{ booking: { id: string; referenceCode: string; status: string } }>("/api/bookings", {
+        method: "POST",
+        body: JSON.stringify({
+          restaurantId: fallback.restaurantId,
+          date: fallback.date,
+          time: fallback.time,
+          partySize: fallback.partySize,
+          notes: fallback.occasion,
+          searchId: fallback.searchId ?? undefined,
+          idempotencyKey: `pivot-${fallback.restaurantId}-${fallback.date}-${fallback.time}-${Date.now().toString(16)}`,
+        }),
+      });
+      if (result.booking.status === "confirmed") {
+        setReference(result.booking.referenceCode);
+        nav.push({ name: "booking", id: result.booking.id });
+      } else setNote("Finish on the restaurant's site. DineAI has not confirmed this table.");
+    } catch (reason) {
+      setError(reason instanceof ApiError ? reason.message : "Could not reserve the next table.");
+    } finally {
+      setPending(false);
+    }
   }
 
-  if (loading) return <Text style={styles.note}>Loading requests…</Text>;
-  if (requests.length === 0) {
-    return <Text style={styles.note}>No reservation requests yet. When you message a restaurant, it will appear here.</Text>;
+  return (
+    <View style={{ gap: 6 }}>
+      <Text style={styles.cardTitle}>Next AI Match · {fallback.restaurantName}</Text>
+      {fallback.summary ? <Text style={styles.note}>{fallback.summary}</Text> : null}
+      <Text style={styles.note}>
+        {fallback.sameTime
+          ? `${fallback.date} · ${fallback.time} · ${fallback.partySize} guests. Same request.`
+          : `${fallback.requestedTime} is full there. ${fallback.time} is open for the same party.`}
+      </Text>
+      {reference ? <Text style={styles.note}>Table confirmed. Reference {reference}.</Text> : null}
+      {note ? <Text style={styles.note}>{note}</Text> : null}
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {!reference && !note ? (
+        fallback.bookable ? (
+          <Primary label={pending ? "Holding the table…" : "Book this table"} disabled={pending} onPress={() => void book()} />
+        ) : (
+          <Primary label="Draft the same request" onPress={() => openFallback(nav, fallback)} />
+        )
+      ) : null}
+      {origin ? (
+        <SlotWatchButton
+          restaurantId={origin.restaurantId}
+          date={origin.date}
+          time={origin.time}
+          partySize={origin.partySize}
+          occasion={origin.occasion}
+          searchId={origin.searchId}
+          label={`Watch ${origin.time} at ${origin.restaurantName}`}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+export function SlotWatchButton({
+  restaurantId,
+  date,
+  time,
+  partySize,
+  occasion,
+  searchId,
+  label,
+}: {
+  restaurantId: string;
+  date: string;
+  time: string;
+  partySize: number;
+  occasion?: string;
+  searchId?: string | null;
+  label?: string;
+}) {
+  const { styles } = useTheme();
+  const [state, setState] = useState<"idle" | "saving" | "watching">("idle");
+  const [message, setMessage] = useState<string | null>(null);
+
+  async function watch() {
+    setState("saving");
+    setMessage(null);
+    try {
+      await api("/api/reservation-watches", {
+        method: "POST",
+        body: JSON.stringify({ restaurantId, date, time, partySize, occasion, searchId }),
+      });
+      setState("watching");
+      setMessage("Watching. This is not a hold. You'll be notified if that time opens.");
+    } catch (reason) {
+      setState("idle");
+      setMessage(reason instanceof ApiError ? reason.message : "Could not start the watch.");
+    }
+  }
+
+  return (
+    <View style={{ gap: 6 }}>
+      {state === "watching" ? null : (
+        <Pressable onPress={() => void watch()} disabled={state === "saving"}>
+          <Text style={styles.link}>{state === "saving" ? "Saving…" : (label ?? "Tell me if this time opens")}</Text>
+        </Pressable>
+      )}
+      {message ? <Text style={styles.note}>{message}</Text> : null}
+    </View>
+  );
+}
+
+export function ReservationInbox() {
+  const { styles } = useTheme();
+  const nav = useNav();
+  const [items, setItems] = useState<InboxItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  function load() {
+    setLoading(true);
+    setError(null);
+    api<{ items: InboxItem[] }>("/api/reservation-inbox")
+      .then((res) => setItems(res.items))
+      .catch((reason) => {
+        setItems([]);
+        setError(reason instanceof ApiError ? reason.message : "Could not load the inbox.");
+      })
+      .finally(() => setLoading(false));
+  }
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  async function cancel(item: InboxItem) {
+    if (item.kind === "watch") await api(`/api/reservation-watches/${item.id}`, { method: "DELETE" });
+    else await api(`/api/reservation-requests/${item.id}`, { method: "PATCH", body: JSON.stringify({ status: "cancelled" }) });
+    setItems((prev) => prev.map((row) => (row.id === item.id ? { ...row, status: "cancelled", label: "Cancelled", cancellable: false } : row)));
+  }
+
+  if (loading) return <Text style={styles.note}>Loading the inbox…</Text>;
+  if (error) {
+    return (
+      <View style={{ gap: 8 }}>
+        <Text style={styles.error}>{error}</Text>
+        <Pressable onPress={load}>
+          <Text style={styles.link}>Try again</Text>
+        </Pressable>
+      </View>
+    );
+  }
+  if (items.length === 0) {
+    return <Text style={styles.note}>No tables in progress. A direct booking, a handoff, a call, or a slot watch will show up here.</Text>;
   }
 
   return (
     <View style={{ gap: 12 }}>
-      {requests.map((req) => (
-        <View key={req.id} style={styles.card}>
-          <Text style={styles.cardTitle}>{req.restaurantName}</Text>
+      {items.map((item) => (
+        <View key={`${item.kind}-${item.id}`} style={styles.card}>
+          <Text style={styles.cardTitle}>{item.restaurantName}</Text>
           <Text style={styles.note}>
-            {req.channel === "whatsapp" ? "💬" : req.channel === "email" ? "✉️" : "☎️"}{" "}
-            {req.requestedDate ? formatWhen(req.requestedDate) : "Date TBC"} · {req.requestedTime ?? "Time TBC"} · {req.partySize ?? "?"} guests
+            {item.channel === "whatsapp" ? "💬" : item.channel === "email" ? "✉️" : item.channel === "phone" ? "☎️" : item.channel === "watch" ? "🔔" : "🟢"}{" "}
+            {item.date ? formatWhen(item.date) : "Date TBC"} · {item.time ?? "Time TBC"} · {item.partySize ?? "?"} guests
           </Text>
-          <Text style={[styles.match, { backgroundColor: req.status === "declined" ? activeColors.coral : activeColors.plum }]}>
-            {STATUS_ICONS[req.status] ?? ""} {STATUS_LABELS[req.status] ?? req.status}
+          <Text style={styles.match}>
+            {STATUS_ICONS[item.status] ?? ""} {item.label}
           </Text>
-          {req.status === "declined" ? (
-            <View style={{ gap: 6 }}>
-              <Text style={styles.error}>Restaurant couldn&apos;t accommodate this request.</Text>
-              <Pressable onPress={() => nav.tab("home")}>
-                <Text style={styles.link}>Find another restaurant</Text>
-              </Pressable>
-            </View>
+          {item.detail ? <Text style={styles.note}>{item.detail}</Text> : null}
+          {item.kind === "booking" ? (
+            <Pressable onPress={() => nav.push({ name: "booking", id: item.id })}>
+              <Text style={styles.link}>Open this plan</Text>
+            </Pressable>
           ) : null}
-          {req.status === "sent" || req.status === "awaiting_confirmation" || req.status === "opened_in_channel" || req.status === "awaiting_restaurant_response" ? (
-            <Text style={styles.note}>
-              {req.status === "opened_in_channel" ? "Your app was opened. Delivery is not confirmed." : "Waiting for restaurant confirmation."}
-            </Text>
+          {item.kind === "watch" && item.status === "opened" ? (
+            <Primary
+              label="Book this table"
+              onPress={() =>
+                nav.push({
+                  name: "restaurant",
+                  id: item.restaurantId,
+                  date: item.date ?? undefined,
+                  time: item.time ?? undefined,
+                  partySize: item.partySize ?? undefined,
+                  occasion: item.occasion,
+                })
+              }
+            />
           ) : null}
-          {!["confirmed", "declined", "cancelled", "expired"].includes(req.status) ? (
-            <Pressable onPress={() => void cancel(req.id)}>
-              <Text style={styles.error}>Cancel request</Text>
+          {item.fallback ? (
+            <FallbackPanel
+              fallback={item.fallback}
+              origin={
+                item.date && item.time
+                  ? {
+                      restaurantId: item.restaurantId,
+                      restaurantName: item.restaurantName,
+                      date: item.date,
+                      time: item.time,
+                      partySize: item.partySize ?? item.fallback.partySize,
+                      occasion: item.occasion,
+                      searchId: item.fallback.searchId,
+                    }
+                  : undefined
+              }
+            />
+          ) : null}
+          {item.cancellable ? (
+            <Pressable onPress={() => void cancel(item)}>
+              <Text style={styles.error}>{item.kind === "watch" ? "Stop watching" : "Cancel request"}</Text>
             </Pressable>
           ) : null}
         </View>

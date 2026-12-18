@@ -159,7 +159,9 @@ Sign in as the profile you promoted. An admin lands on `/admin`. A visitor with 
 - **People** changes guest, partner, and admin. An admin cannot drop their own admin role from this screen.
 - **Disputes** need a written resolution.
 
-Mailto and WhatsApp open the guest's own composer. The status `opened_in_channel` is stored only after the guest confirms. The product does not mark a message sent or a table confirmed without evidence from a provider. Gmail, Outlook, and the WhatsApp Business API are not connected.
+The reservations inbox lists direct bookings, WhatsApp, email, phone, and slot watches together. Mailto and WhatsApp still open the guest's own composer. The status `opened_in_channel` is stored only after the guest confirms. A missed online slot is `failed`, not sent. The restaurant desk can mark `confirmed` or `declined` with a reason. A past request that was never confirmed becomes `expired`. The product does not mark a message sent or a channel request confirmed without evidence. Gmail, Outlook, and the WhatsApp Business API are not connected.
+
+When a request is declined or a slot is gone, the next AI Match from that search is offered with the same date, party, and note. A slot watch notifies the guest if that time opens. It does not hold the table. Apply `supabase/migrations/20261218120000_reservation_loop.sql` with the rest of the history before using watches against Supabase.
 
 Do not invent phone numbers, discounts, or ratings. The demo seed deals are not inserted into a Supabase catalog. Offers stay empty until a partner publishes one from `/partner`.
 
@@ -171,7 +173,8 @@ Do not invent phone numbers, discounts, or ratings. The demo seed deals are not 
 - Confirm the promoted account can open `/admin` and that a normal account cannot.
 - Run a concierge search. Recommendations should return with the key unset, and explanations may be polished when `OPENAI_API_KEY` and `llm_explanations` are on.
 - Open a published restaurant and request a time. A slot is a hold only after the booking API returns it.
-- Draft a reservation handoff and confirm the screen does not say the message was sent.
+- Draft a reservation handoff and confirm the screen does not say the message was sent. The reservations inbox should show "Composer opened".
+- Decline a request from the partner desk, or book a time that is already full, and confirm the next AI Match keeps the same date, party, and note.
 - Save a restaurant and reload. The save should still be there.
 - If Stripe is configured, start Plus checkout with a test card and confirm the webhook updates the plan.
 

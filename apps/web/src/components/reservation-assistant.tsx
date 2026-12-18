@@ -9,7 +9,7 @@ import {
   type ReservationPolicy,
   type ReservationTemplateId,
 } from "@dineai/utils";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, type TableFallback } from "@/lib/api";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -32,18 +32,6 @@ interface MessageDraft {
   aiGenerated: boolean;
 }
 
-interface ReservationRequest {
-  id: string;
-  restaurantId: string;
-  restaurantName: string;
-  channel: string;
-  status: string;
-  requestedDate: string | null;
-  requestedTime: string | null;
-  partySize: number | null;
-  createdAt: string;
-}
-
 type Channel = "direct" | "whatsapp" | "email" | "phone";
 
 // ── Utilities ─────────────────────────────────────────────────────────────────
@@ -60,20 +48,7 @@ const STATUS_ICONS: Record<string, string> = {
   expired: "⏰",
   cancelled: "🚫",
   failed: "⚠️",
-};
-
-const STATUS_LABELS: Record<string, string> = {
-  draft: "Draft",
-  awaiting_user_approval: "Waiting for your approval",
-  opened_in_channel: "Composer opened — not confirmed",
-  awaiting_confirmation: "Awaiting confirmation",
-  awaiting_restaurant_response: "Waiting for the restaurant",
-  sent: "Delivery verified",
-  confirmed: "Restaurant confirmed",
-  failed: "Failed",
-  declined: "Declined",
-  expired: "Expired",
-  cancelled: "Cancelled",
+  completed: "✓",
 };
 
 function MessageBody({ text, className }: { text: string; className?: string }) {
@@ -150,6 +125,7 @@ export function ReservationChannelPicker({
   onBookOnline,
   reservationPolicy = "required",
   initialChannel,
+  searchId,
 }: {
   restaurantId: string;
   restaurantName: string;
@@ -160,6 +136,7 @@ export function ReservationChannelPicker({
   onBookOnline: () => void;
   reservationPolicy?: ReservationPolicy;
   initialChannel?: "whatsapp" | "email" | "phone";
+  searchId?: string | null;
 }) {
   const [contact, setContact] = useState<RestaurantContact | null>(null);
   const [loading, setLoading] = useState(true);
@@ -206,6 +183,7 @@ export function ReservationChannelPicker({
         date={date}
         time={time}
         partySize={partySize}
+        searchId={searchId}
         onBack={() => setSelectedChannel(null)}
       />
     );
@@ -222,6 +200,7 @@ export function ReservationChannelPicker({
         time={time}
         partySize={partySize}
         occasion={occasion}
+        searchId={searchId}
         onBack={() => setSelectedChannel(null)}
       />
     );
@@ -365,6 +344,7 @@ function PhoneHandoff({
   date,
   time,
   partySize,
+  searchId,
   onBack,
 }: {
   restaurantId: string;
@@ -373,6 +353,7 @@ function PhoneHandoff({
   date: string | null;
   time: string | null;
   partySize: number;
+  searchId?: string | null;
   onBack: () => void;
 }) {
   const [confirmed, setConfirmed] = useState(false);
@@ -394,6 +375,7 @@ function PhoneHandoff({
           requestedDate: date,
           requestedTime: time,
           partySize,
+          searchId,
         }),
       });
       setDone(true);
@@ -437,6 +419,7 @@ function MessageDraftModal({
   time,
   partySize,
   occasion,
+  searchId,
   onBack,
 }: {
   restaurantId: string;
@@ -447,6 +430,7 @@ function MessageDraftModal({
   time: string | null;
   partySize: number;
   occasion?: string | null;
+  searchId?: string | null;
   onBack: () => void;
 }) {
   const [step, setStep] = useState<"details" | "draft" | "confirm" | "done">("details");
@@ -540,6 +524,7 @@ function MessageDraftModal({
           requestedTime: time,
           partySize,
           specialRequests,
+          searchId,
         }),
       });
       setStep("done");
@@ -727,27 +712,190 @@ function MessageDraftModal({
   );
 }
 
+// ── Next match and slot watch ─────────────────────────────────────────────────
+
+interface InboxItem {
+  id: string;
+  kind: "booking" | "request" | "watch";
+  restaurantId: string;
+  restaurantName: string;
+  occasion: string;
+  channel: string;
+  status: string;
+  label: string;
+  detail: string;
+  date: string | null;
+  time: string | null;
+  partySize: number | null;
+  href: string | null;
+  cancellable: boolean;
+  fallback: TableFallback | null;
+}
+
+const CHANNEL_ICON: Record<string, string> = {
+  direct_booking: "🟢",
+  whatsapp: "💬",
+  email: "✉️",
+  phone: "☎️",
+  watch: "🔔",
+};
+
+export function FallbackPanel({
+  fallback,
+  origin,
+}: {
+  fallback: TableFallback;
+  origin?: { restaurantId: string; restaurantName: string; date: string; time: string; partySize: number; occasion?: string; searchId?: string | null };
+}) {
+  const [pending, setPending] = useState(false);
+  const [reference, setReference] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function book() {
+    setPending(true);
+    setError(null);
+    try {
+      const result = await api<{ booking: { referenceCode: string; status: string } }>("/api/bookings", {
+        method: "POST",
+        body: JSON.stringify({
+          restaurantId: fallback.restaurantId,
+          date: fallback.date,
+          time: fallback.time,
+          partySize: fallback.partySize,
+          notes: fallback.occasion,
+          searchId: fallback.searchId ?? undefined,
+          idempotencyKey: crypto.randomUUID(),
+        }),
+      });
+      if (result.booking.status === "confirmed") setReference(result.booking.referenceCode);
+      else setNote("Finish on the restaurant's site. DineAI has not confirmed this table.");
+    } catch (reason) {
+      setError(reason instanceof ApiError ? reason.message : "Could not reserve the next table.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="mt-3 rounded-2xl border border-line bg-ivory p-3">
+      <p className="text-sm font-medium text-plum">Next AI Match · {fallback.restaurantName}</p>
+      {fallback.summary ? <p className="mt-1 text-sm text-muted">{fallback.summary}</p> : null}
+      <p className="mt-1 text-sm text-muted">
+        {fallback.sameTime
+          ? `${formatDate(fallback.date)} · ${fallback.time} · ${fallback.partySize} guests. Same request.`
+          : `${fallback.requestedTime} is full there. ${fallback.time} is open for the same party.`}
+      </p>
+      {reference ? <p className="mt-2 text-sm text-plum">Table confirmed. Reference {reference}.</p> : null}
+      {note ? <p className="mt-2 text-sm text-muted">{note}</p> : null}
+      {error ? <p className="mt-2 text-sm text-coral">{error}</p> : null}
+      {!reference && !note ? (
+        fallback.bookable ? (
+          <button type="button" disabled={pending} onClick={() => void book()} className="mt-3 rounded-full bg-plum px-4 py-2 text-sm text-white disabled:opacity-50">
+            {pending ? "Holding the table…" : "Book this table"}
+          </button>
+        ) : (
+          <a href={fallback.href} className="mt-3 inline-block rounded-full bg-plum px-4 py-2 text-sm text-white">
+            Draft the same request
+          </a>
+        )
+      ) : null}
+      {origin ? (
+        <SlotWatchButton
+          restaurantId={origin.restaurantId}
+          date={origin.date}
+          time={origin.time}
+          partySize={origin.partySize}
+          occasion={origin.occasion}
+          searchId={origin.searchId}
+          label={`Watch ${origin.time} at ${origin.restaurantName}`}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+export function SlotWatchButton({
+  restaurantId,
+  date,
+  time,
+  partySize,
+  occasion,
+  searchId,
+  label,
+}: {
+  restaurantId: string;
+  date: string;
+  time: string;
+  partySize: number;
+  occasion?: string;
+  searchId?: string | null;
+  label?: string;
+}) {
+  const [state, setState] = useState<"idle" | "saving" | "watching">("idle");
+  const [message, setMessage] = useState<string | null>(null);
+
+  async function watch() {
+    setState("saving");
+    setMessage(null);
+    try {
+      await api("/api/reservation-watches", {
+        method: "POST",
+        body: JSON.stringify({ restaurantId, date, time, partySize, occasion, searchId }),
+      });
+      setState("watching");
+      setMessage("Watching. This is not a hold. You'll be notified if that time opens.");
+    } catch (reason) {
+      setState("idle");
+      setMessage(reason instanceof ApiError ? reason.message : "Could not start the watch.");
+    }
+  }
+
+  return (
+    <div className="mt-3">
+      {state === "watching" ? null : (
+        <button type="button" disabled={state === "saving"} onClick={() => void watch()} className="rounded-full border border-line px-4 py-2 text-sm disabled:opacity-50">
+          {state === "saving" ? "Saving…" : (label ?? "Tell me if this time opens")}
+        </button>
+      )}
+      {message ? <p className="mt-2 text-sm text-muted">{message}</p> : null}
+    </div>
+  );
+}
+
 // ── Reservation Inbox ─────────────────────────────────────────────────────────
 
 export function ReservationInbox() {
-  const [requests, setRequests] = useState<ReservationRequest[]>([]);
+  const [items, setItems] = useState<InboxItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  function load() {
+    setLoading(true);
+    setError(null);
+    api<{ items: InboxItem[] }>("/api/reservation-inbox")
+      .then((res) => setItems(res.items))
+      .catch((reason) => {
+        setItems([]);
+        setError(reason instanceof ApiError ? reason.message : "Could not load the inbox.");
+      })
+      .finally(() => setLoading(false));
+  }
 
   useEffect(() => {
-    api<{ requests: ReservationRequest[] }>("/api/reservation-requests")
-      .then((res) => setRequests(res.requests))
-      .catch(() => setRequests([]))
-      .finally(() => setLoading(false));
+    load();
   }, []);
 
-  async function cancel(id: string) {
-    await api(`/api/reservation-requests/${id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ status: "cancelled" }),
-    });
-    setRequests((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, status: "cancelled" } : r))
-    );
+  async function cancel(item: InboxItem) {
+    if (item.kind === "watch") {
+      await api(`/api/reservation-watches/${item.id}`, { method: "DELETE" });
+    } else {
+      await api(`/api/reservation-requests/${item.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: "cancelled" }),
+      });
+    }
+    setItems((prev) => prev.map((row) => (row.id === item.id ? { ...row, status: "cancelled", label: "Cancelled", cancellable: false } : row)));
   }
 
   if (loading) {
@@ -760,71 +908,74 @@ export function ReservationInbox() {
     );
   }
 
-  if (requests.length === 0) {
+  if (error) {
+    return (
+      <div className="mt-4">
+        <p className="text-coral">{error}</p>
+        <button type="button" onClick={load} className="mt-2 text-sm text-plum underline">
+          Try again
+        </button>
+      </div>
+    );
+  }
+
+  if (items.length === 0) {
     return (
       <p className="mt-4 text-muted">
-        No reservation requests yet. When you message a restaurant, it will appear here.
+        No tables in progress. A direct booking, a WhatsApp or email handoff, a call, or a slot watch will show up here.
       </p>
     );
   }
 
   return (
     <ul className="space-y-3">
-      {requests.map((req) => (
-        <li key={req.id} className="rounded-3xl bg-white p-4">
+      {items.map((item) => (
+        <li key={`${item.kind}-${item.id}`} className="rounded-3xl bg-white p-4">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <p className="serif text-xl text-plum">{req.restaurantName}</p>
+              <p className="serif text-xl text-plum">{item.restaurantName}</p>
               <p className="mt-1 text-sm text-muted">
-                {req.channel === "whatsapp" ? "💬" : req.channel === "email" ? "✉️" : "☎️"}{" "}
-                {req.requestedDate ? formatDate(req.requestedDate) : "Date TBC"} ·{" "}
-                {req.requestedTime ?? "Time TBC"} · {req.partySize ?? "?"} guests
+                {CHANNEL_ICON[item.channel] ?? "•"} {item.date ? formatDate(item.date) : "Date TBC"} · {item.time ?? "Time TBC"} · {item.partySize ?? "?"} guests
               </p>
             </div>
-            <div className="text-right">
-              <span
-                className={`inline-block rounded-full px-3 py-1 text-xs font-medium
-                  ${
-                    req.status === "confirmed"
-                      ? "bg-green-100 text-green-800"
-                      : req.status === "declined"
-                      ? "bg-red-100 text-red-800"
-                      : req.status === "sent" || req.status === "awaiting_confirmation"
-                      ? "bg-blue-100 text-blue-800"
-                      : "bg-peach text-plum"
-                  }`}
-              >
-                {STATUS_ICONS[req.status]} {STATUS_LABELS[req.status]}
-              </span>
-            </div>
+            <span className="inline-block rounded-full bg-peach px-3 py-1 text-xs font-medium text-plum">
+              {STATUS_ICONS[item.status] ?? ""} {item.label}
+            </span>
           </div>
-
-          {req.status === "declined" && (
-            <div className="mt-3">
-              <p className="text-sm text-coral">Restaurant couldn&apos;t accommodate this request.</p>
-              <a href="/app" className="mt-2 inline-block text-sm text-plum underline">
-                Find another restaurant →
-              </a>
-            </div>
-          )}
-
-          {(req.status === "sent" || req.status === "awaiting_confirmation" || req.status === "opened_in_channel" || req.status === "awaiting_restaurant_response") && (
-            <p className="mt-2 text-sm text-muted">
-              {req.status === "opened_in_channel"
-                ? "Your app was opened. Delivery is not confirmed."
-                : "Waiting for restaurant confirmation."}
-            </p>
-          )}
-
-          {!["confirmed", "declined", "cancelled", "expired"].includes(req.status) && (
-            <button
-              type="button"
-              onClick={() => cancel(req.id)}
-              className="mt-3 text-xs text-coral underline"
-            >
-              Cancel request
+          {item.detail ? <p className="mt-2 text-sm text-muted">{item.detail}</p> : null}
+          {item.href && item.kind === "booking" ? (
+            <a href={item.href} className="mt-2 inline-block text-sm text-plum underline">
+              Open this plan
+            </a>
+          ) : null}
+          {item.href && item.kind === "watch" && item.status === "opened" ? (
+            <a href={item.href} className="mt-3 inline-block rounded-full bg-plum px-4 py-2 text-sm text-white">
+              Book this table
+            </a>
+          ) : null}
+          {item.fallback ? (
+            <FallbackPanel
+              fallback={item.fallback}
+              origin={
+                item.date && item.time
+                  ? {
+                      restaurantId: item.restaurantId,
+                      restaurantName: item.restaurantName,
+                      date: item.date,
+                      time: item.time,
+                      partySize: item.partySize ?? item.fallback.partySize,
+                      occasion: item.occasion,
+                      searchId: item.fallback.searchId,
+                    }
+                  : undefined
+              }
+            />
+          ) : null}
+          {item.cancellable ? (
+            <button type="button" onClick={() => void cancel(item)} className="mt-3 text-xs text-coral underline">
+              {item.kind === "watch" ? "Stop watching" : "Cancel request"}
             </button>
-          )}
+          ) : null}
         </li>
       ))}
     </ul>

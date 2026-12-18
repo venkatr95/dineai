@@ -168,7 +168,17 @@ function renderScreen(screen: Screen) {
     case "profile":
       return <ProfileScreen />;
     case "restaurant":
-      return <RestaurantScreen id={screen.id} channel={screen.channel} />;
+      return (
+        <RestaurantScreen
+          id={screen.id}
+          channel={screen.channel}
+          date={screen.date}
+          time={screen.time}
+          partySize={screen.partySize}
+          occasion={screen.occasion}
+          searchId={screen.searchId}
+        />
+      );
     case "bookings":
       return <BookingsScreen />;
     case "deals":

@@ -28,6 +28,7 @@ import {
   verifyEmailToken,
 } from "@/server/services/accounts";
 import { calendarIcs, cancelBooking, createBooking, sendDueReminders, updateBooking } from "@/server/services/booking";
+import { cancelWatch, nextTable, recordUnavailable, reservationInbox, sweepReservationLoop, watchSlot } from "@/server/services/reservation-loop";
 import {
   availability,
   createRecommendations,
@@ -354,8 +355,24 @@ async function route(request: Request, path: string): Promise<Response> {
 
   if (method === "POST" && path === "/bookings") {
     guard(request, `book:${actor?.id ?? "anon"}`, 20, 60 * 60 * 1000);
-    const booking = await createBooking(store, actor, await readJson(request));
-    return json({ booking }, 201);
+    const body = (await readJson(request)) as Record<string, unknown>;
+    try {
+      const booking = await createBooking(store, actor, body);
+      return json({ booking }, 201);
+    } catch (error) {
+      if (isHttpError(error) && (error.code === "unavailable" || error.code === "booking_provider")) {
+        const fallback = await recordUnavailable(store, actor, {
+          restaurantId: String(body.restaurantId || ""),
+          date: String(body.date || ""),
+          time: String(body.time || ""),
+          partySize: Number(body.partySize) || 2,
+          occasion: String(body.notes || ""),
+          searchId: typeof body.searchId === "string" ? body.searchId : null,
+        }).catch(() => null);
+        return json({ error: { code: error.code, message: error.message }, fallback }, error.status);
+      }
+      throw error;
+    }
   }
 
   if (method === "GET" && path === "/bookings") {
@@ -501,7 +518,8 @@ async function route(request: Request, path: string): Promise<Response> {
     if (!cronAuthorized(request)) throw new HttpError(401, "unauthorized", "Cron secret required.");
     if (method === "POST" && path === "/cron/reminders") {
       const sent = await sendDueReminders(store);
-      return json({ sent });
+      const loop = await sweepReservationLoop(store);
+      return json({ sent, ...loop });
     }
     if (method === "POST" && path === "/cron/sync-availability") {
       const result = await ingest(store, process.env.RESTAURANT_FEED_URL ? "feed" : "seed");
@@ -753,7 +771,11 @@ async function route(request: Request, path: string): Promise<Response> {
     if (!restaurantId) throw new HttpError(400, "invalid", "restaurantId required.");
     const restaurant = await store.getRestaurant(restaurantId);
     if (!restaurant || !restaurant.published) throw new HttpError(404, "not_found", "Restaurant not found.");
-    const channel = String(body.channel || "email") as "whatsapp" | "email" | "phone";
+    const rawChannel = String(body.channel || "email");
+    if (rawChannel !== "whatsapp" && rawChannel !== "email" && rawChannel !== "phone") {
+      throw new HttpError(400, "invalid", "Choose WhatsApp, email, or phone. Direct bookings use the booking API.");
+    }
+    const channel: "whatsapp" | "email" | "phone" = rawChannel;
     const now = new Date().toISOString();
     const req = {
       id: newId(),
@@ -768,6 +790,7 @@ async function route(request: Request, path: string): Promise<Response> {
       requestedTime: (body.requestedTime as string | null) ?? null,
       partySize: body.partySize ? Number(body.partySize) : null,
       specialRequests: String(body.specialRequests || ""),
+      searchId: typeof body.searchId === "string" ? body.searchId : null,
       status: (body.approved ? "opened_in_channel" : "awaiting_user_approval") as "opened_in_channel" | "awaiting_user_approval",
       externalReference: null,
       createdAt: now,
@@ -811,7 +834,22 @@ async function route(request: Request, path: string): Promise<Response> {
           metadata: { status, reason: String(body.reason) },
           createdAt: new Date().toISOString(),
         });
-        return json({ ok: true });
+        const fallback =
+          status === "declined" && req.requestedDate && req.requestedTime
+            ? await nextTable(
+                store,
+                { id: req.userId, role: "user", emailVerified: true },
+                {
+                  restaurantId: req.restaurantId,
+                  date: req.requestedDate,
+                  time: req.requestedTime,
+                  partySize: req.partySize ?? 2,
+                  occasion: req.specialRequests,
+                  searchId: req.searchId,
+                },
+              )
+            : null;
+        return json({ ok: true, fallback });
       }
       throw new HttpError(400, "invalid_status", "That status cannot be set from this account.");
     }
@@ -821,6 +859,46 @@ async function route(request: Request, path: string): Promise<Response> {
       await store.deleteReservationRequest(reqId);
       return json({ ok: true });
     }
+  }
+
+  if (path === "/reservation-inbox" && method === "GET") {
+    return json({ items: await reservationInbox(store, actor) });
+  }
+
+  if (path === "/reservation-fallback" && method === "POST") {
+    const body = (await readJson(request)) as Record<string, unknown>;
+    const fallback = await nextTable(store, actor, {
+      restaurantId: String(body.restaurantId || ""),
+      date: String(body.date || ""),
+      time: String(body.time || "20:00"),
+      partySize: Number(body.partySize) || 2,
+      occasion: String(body.occasion || ""),
+      searchId: typeof body.searchId === "string" ? body.searchId : null,
+    });
+    return json({ fallback });
+  }
+
+  if (path === "/reservation-watches" && method === "POST") {
+    const user = requireUser(actor);
+    if (!rateLimit(clientKey(request, `watch:${user.id}`), 20, 86400000)) {
+      throw new HttpError(429, "rate_limit", "Too many watches today.");
+    }
+    const body = (await readJson(request)) as Record<string, unknown>;
+    const watch = await watchSlot(store, actor, {
+      restaurantId: String(body.restaurantId || ""),
+      date: String(body.date || ""),
+      time: String(body.time || ""),
+      partySize: Number(body.partySize) || 2,
+      occasion: String(body.occasion || ""),
+      searchId: typeof body.searchId === "string" ? body.searchId : null,
+    });
+    return json({ watch }, 201);
+  }
+
+  const watchMatch = path.match(/^\/reservation-watches\/([^/]+)$/);
+  if (watchMatch && method === "DELETE") {
+    await cancelWatch(store, actor, watchMatch[1]!);
+    return json({ ok: true });
   }
 
   // ── AI message draft ────────────────────────────────────────────────────────

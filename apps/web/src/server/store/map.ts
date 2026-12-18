@@ -22,6 +22,7 @@ import type {
   Referral,
   ReservationRequest,
   RestaurantContact,
+  SlotWatch,
   Review,
   SearchRecord,
   StoredRecommendation,
@@ -516,6 +517,7 @@ export function reservationRequestFromRow(row: Row): ReservationRequest {
     requestedTime: nullable(row.requested_time),
     partySize: row.party_size == null ? null : n(row.party_size),
     specialRequests: s(row.special_requests),
+    searchId: nullable(row.search_id),
     status: s(row.status, 'draft') as ReservationRequest['status'],
     externalReference: nullable(row.external_reference),
     createdAt: s(row.created_at),
@@ -537,10 +539,45 @@ export function reservationRequestToRow(r: ReservationRequest): Row {
     requested_time: r.requestedTime,
     party_size: r.partySize,
     special_requests: r.specialRequests,
+    search_id: r.searchId ?? null,
     status: r.status,
     external_reference: r.externalReference,
     created_at: r.createdAt,
     updated_at: r.updatedAt,
+  };
+}
+
+export function slotWatchFromRow(row: Row): SlotWatch {
+  return {
+    id: s(row.id),
+    userId: s(row.user_id),
+    restaurantId: s(row.restaurant_id),
+    restaurantName: s(row.restaurant_name),
+    date: s(row.visit_date).slice(0, 10),
+    time: s(row.visit_time),
+    partySize: n(row.party_size, 2),
+    occasion: s(row.occasion),
+    searchId: nullable(row.search_id),
+    status: s(row.status, "watching") as SlotWatch["status"],
+    createdAt: s(row.created_at),
+    updatedAt: s(row.updated_at),
+  };
+}
+
+export function slotWatchToRow(watch: SlotWatch): Row {
+  return {
+    id: watch.id,
+    user_id: watch.userId,
+    restaurant_id: watch.restaurantId,
+    restaurant_name: watch.restaurantName,
+    visit_date: watch.date,
+    visit_time: watch.time,
+    party_size: watch.partySize,
+    occasion: watch.occasion,
+    search_id: watch.searchId,
+    status: watch.status,
+    created_at: watch.createdAt,
+    updated_at: watch.updatedAt,
   };
 }
 

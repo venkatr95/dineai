@@ -31,6 +31,7 @@ import type {
   Redemption,
   Referral,
   ReservationRequest,
+  SlotWatch,
   RestaurantContact,
   Review,
   SearchRecord,
@@ -72,6 +73,7 @@ function emptyDb(): Database {
     restaurantContacts: [],
     userContactPreferences: [],
     reservationRequests: [],
+    slotWatches: [],
     deals: seedDeals(now),
     dealVersions: [],
     redemptions: [],
@@ -209,6 +211,7 @@ function installMunichCatalog(db: Database, live: Restaurant[]): boolean {
   db.availability = db.availability.filter((row) => ids.has(row.restaurantId));
   db.restaurantContacts = db.restaurantContacts.filter((row) => ids.has(row.restaurantId));
   db.reservationRequests = db.reservationRequests.filter((row) => ids.has(row.restaurantId));
+  if (Array.isArray(db.slotWatches)) db.slotWatches = db.slotWatches.filter((row) => ids.has(row.restaurantId));
   db.deals = db.deals.filter((row) => ids.has(row.restaurantId));
   const dealIds = new Set(db.deals.map((row) => row.id));
   db.dealVersions = db.dealVersions.filter((row) => dealIds.has(row.dealId));
@@ -424,6 +427,7 @@ export class DemoStore implements Store {
     if (!Array.isArray(this.db.restaurantContacts)) this.db.restaurantContacts = [];
     if (!Array.isArray(this.db.userContactPreferences)) this.db.userContactPreferences = [];
     if (!Array.isArray(this.db.reservationRequests)) this.db.reservationRequests = [];
+    if (!Array.isArray(this.db.slotWatches)) this.db.slotWatches = [];
     if (!Array.isArray(this.db.deals)) this.db.deals = seedDeals(new Date().toISOString());
     if (!Array.isArray(this.db.dealVersions)) this.db.dealVersions = [];
     if (!Array.isArray(this.db.redemptions)) this.db.redemptions = [];
@@ -486,6 +490,7 @@ export class DemoStore implements Store {
     this.db.gifts = this.db.gifts.filter((row) => row.purchaserId !== id && row.redeemedBy !== id);
     this.db.staff = this.db.staff.filter((row) => row.userId !== id);
     this.db.reservationRequests = this.db.reservationRequests.filter((row) => row.userId !== id);
+    this.db.slotWatches = this.db.slotWatches.filter((row) => row.userId !== id);
     this.db.redemptions = this.db.redemptions.filter((row) => row.userId !== id);
     this.flush();
   }
@@ -568,6 +573,7 @@ export class DemoStore implements Store {
     this.db.availability = this.db.availability.filter((row) => row.restaurantId !== id);
     this.db.restaurantContacts = this.db.restaurantContacts.filter((row) => row.restaurantId !== id);
     this.db.reservationRequests = this.db.reservationRequests.filter((row) => row.restaurantId !== id);
+    this.db.slotWatches = this.db.slotWatches.filter((row) => row.restaurantId !== id);
     this.db.deals = this.db.deals.filter((row) => row.restaurantId !== id);
     this.db.dealVersions = this.db.dealVersions.filter((row) => !dealIds.has(row.dealId));
     this.db.redemptions = this.db.redemptions.filter((row) => row.restaurantId !== id && !bookingIds.has(row.bookingId));
@@ -817,6 +823,30 @@ export class DemoStore implements Store {
   }
   async deleteReservationRequest(id: string) {
     this.db.reservationRequests = this.db.reservationRequests.filter((r) => r.id !== id);
+    this.flush();
+  }
+
+  async addSlotWatch(watch: SlotWatch) {
+    this.db.slotWatches.push(watch);
+    this.flush();
+  }
+  async updateSlotWatch(id: string, patch: Partial<SlotWatch>) {
+    const watch = this.db.slotWatches.find((row) => row.id === id);
+    if (watch) Object.assign(watch, patch, { updatedAt: new Date().toISOString() });
+    this.flush();
+  }
+  async getSlotWatch(id: string) {
+    return clone(this.db.slotWatches.find((row) => row.id === id) ?? null);
+  }
+  async listSlotWatches(filter?: { userId?: string; restaurantId?: string }) {
+    return this.db.slotWatches
+      .filter((row) => (filter?.userId ? row.userId === filter.userId : true))
+      .filter((row) => (filter?.restaurantId ? row.restaurantId === filter.restaurantId : true))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map(clone);
+  }
+  async deleteSlotWatch(id: string) {
+    this.db.slotWatches = this.db.slotWatches.filter((row) => row.id !== id);
     this.flush();
   }
 

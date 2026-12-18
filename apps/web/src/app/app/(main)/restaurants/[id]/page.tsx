@@ -16,16 +16,18 @@ export default async function RestaurantPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ channel?: string }>;
+  searchParams: Promise<{ channel?: string; date?: string; time?: string; party?: string; occasion?: string; searchId?: string }>;
 }) {
   const { id } = await params;
   const query = await searchParams;
   const channel = query.channel === "whatsapp" || query.channel === "email" || query.channel === "phone" ? query.channel : undefined;
+  const party = Math.max(1, Math.min(20, Number(query.party) || 2));
+  const requestedDate = /^\d{4}-\d{2}-\d{2}$/.test(query.date ?? "") ? query.date! : zonedParts(new Date()).isoDate;
   const store = getStore();
   const restaurant = await store.getRestaurant(id);
   if (!restaurant || !restaurant.published) notFound();
-  const date = zonedParts(new Date()).isoDate;
-  const slots = (await availability(store, { restaurantIds: [restaurant.id], date, partySize: 2 }))[0]?.slots ?? [];
+  const date = requestedDate;
+  const slots = (await availability(store, { restaurantIds: [restaurant.id], date, partySize: party }))[0]?.slots ?? [];
   const reviews = await store.listReviews(restaurant.id);
   const deals = await publicDeals(store, restaurant.id);
   const maps = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(restaurant.address + ", " + restaurant.city)}`;
@@ -72,6 +74,10 @@ export default async function RestaurantPage({
           deals={deals}
           reservationPolicy={reservationPolicy}
           initialChannel={channel}
+          initialParty={party}
+          initialTime={/^\d{2}:\d{2}$/.test(query.time ?? "") ? query.time! : null}
+          initialOccasion={query.occasion ?? ""}
+          searchId={query.searchId ?? null}
         />
         <DealList deals={deals} />
         <a className="mt-3 inline-block text-sm underline" href={maps} target="_blank" rel="noopener noreferrer">

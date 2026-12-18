@@ -369,8 +369,26 @@ export interface ReservationRequest {
   requestedTime: string | null;
   partySize: number | null;
   specialRequests: string;
+  /** The concierge search this attempt came from, when the guest had one. */
+  searchId: string | null;
   status: ReservationStatus;
   externalReference: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** A guest is waiting for one specific time. Nothing is held until they book. */
+export interface SlotWatch {
+  id: string;
+  userId: string;
+  restaurantId: string;
+  restaurantName: string;
+  date: string;
+  time: string;
+  partySize: number;
+  occasion: string;
+  searchId: string | null;
+  status: "watching" | "opened" | "cancelled" | "expired";
   createdAt: string;
   updatedAt: string;
 }
@@ -401,6 +419,7 @@ export interface Database {
   restaurantContacts: RestaurantContact[];
   userContactPreferences: UserContactPreferences[];
   reservationRequests: ReservationRequest[];
+  slotWatches: SlotWatch[];
   deals: Deal[];
   dealVersions: DealVersion[];
   redemptions: Redemption[];

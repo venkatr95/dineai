@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { Slot } from "@dineai/types";
 import { reservationNote, type ReservationPolicy } from "@dineai/utils";
-import { ReservationChannelPicker } from "@/components/reservation-assistant";
-import { ApiError, api } from "@/lib/api";
+import { FallbackPanel, ReservationChannelPicker, SlotWatchButton } from "@/components/reservation-assistant";
+import { ApiError, api, type TableFallback } from "@/lib/api";
 
 export function DetailActions({
   restaurantId,
@@ -15,6 +15,10 @@ export function DetailActions({
   deals = [],
   reservationPolicy = "required",
   initialChannel,
+  initialParty = 2,
+  initialTime = null,
+  initialOccasion = "",
+  searchId = null,
 }: {
   restaurantId: string;
   restaurantName?: string;
@@ -24,20 +28,62 @@ export function DetailActions({
   deals?: { id: string; title: string; terms: string; memberRequired: boolean }[];
   reservationPolicy?: ReservationPolicy;
   initialChannel?: "whatsapp" | "email" | "phone";
+  initialParty?: number;
+  initialTime?: string | null;
+  initialOccasion?: string;
+  searchId?: string | null;
 }) {
   const [slots, setSlots] = useState(initialSlots);
   const [when, setWhen] = useState(date);
-  const [party, setParty] = useState(2);
+  const [party, setParty] = useState(initialParty);
   const [message, setMessage] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [selectedTime, setSelectedTime] = useState<string | null>(null);
-  const [notes, setNotes] = useState("");
+  const [notes, setNotes] = useState(initialOccasion);
   const [dealId, setDealId] = useState<string>("");
   const [bookingRef, setBookingRef] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [wantsTable, setWantsTable] = useState(reservationPolicy !== "not_required");
+  const [fallback, setFallback] = useState<TableFallback | null>(null);
   const bookingKey = useRef<string | null>(null);
   const pendingScroll = useRef(false);
+  const appliedTime = useRef(false);
+
+  useEffect(() => {
+    if (appliedTime.current || !initialTime) return;
+    if (slots.some((slot) => slot.available && slot.time === initialTime)) {
+      appliedTime.current = true;
+      setSelectedTime(initialTime);
+    }
+  }, [initialTime, slots]);
+
+  useEffect(() => {
+    if (slots.some((slot) => slot.available)) {
+      setFallback(null);
+      return;
+    }
+    let active = true;
+    api<{ fallback: TableFallback | null }>("/api/reservation-fallback", {
+      method: "POST",
+      body: JSON.stringify({
+        restaurantId,
+        date: when,
+        time: initialTime || "20:00",
+        partySize: party,
+        occasion: notes,
+        searchId,
+      }),
+    })
+      .then((result) => {
+        if (active) setFallback(result.fallback);
+      })
+      .catch(() => {
+        if (active) setFallback(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [restaurantId, when, party, notes, searchId, initialTime, slots]);
 
   function bookOnline() {
     setWantsTable(true);
@@ -67,6 +113,7 @@ export function DetailActions({
         occasion={notes || null}
         reservationPolicy={reservationPolicy}
         initialChannel={initialChannel}
+        searchId={searchId}
         onBookOnline={bookOnline}
       />
     </div>
@@ -95,6 +142,7 @@ export function DetailActions({
           partySize: party,
           notes,
           dealId: dealId || undefined,
+          searchId: searchId ?? undefined,
           idempotencyKey: bookingKey.current,
         }),
       });
@@ -102,6 +150,7 @@ export function DetailActions({
       await load(when, party);
     } catch (reason) {
       setMessage(reason instanceof ApiError ? reason.message : "Could not reserve.");
+      setFallback(reason instanceof ApiError ? reason.fallback : null);
     } finally {
       setPending(false);
     }
@@ -168,6 +217,12 @@ export function DetailActions({
           />
         </label>
         {message ? <p className="text-coral text-sm mb-4">{message}</p> : null}
+        {fallback ? (
+          <FallbackPanel
+            fallback={fallback}
+            origin={{ restaurantId, restaurantName: restaurantName ?? "this house", date: when, time: selectedTime, partySize: party, occasion: notes, searchId }}
+          />
+        ) : null}
         <div className="flex gap-3">
           <button disabled={pending} className="flex-1 rounded-full bg-coral px-6 py-3 font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50" onClick={() => void book()}>
             {pending ? "Confirming..." : "Confirm Reservation"}
@@ -229,7 +284,11 @@ export function DetailActions({
       </div>
       <div className="mt-4 flex flex-wrap gap-2">
         {slots.filter((slot) => slot.available).length === 0 ? (
-          <p className="text-sm text-muted">No open tables that day.</p>
+          <div>
+            <p className="text-sm text-muted">No open tables that day.</p>
+            <SlotWatchButton restaurantId={restaurantId} date={when} time={initialTime || "20:00"} partySize={party} occasion={notes} searchId={searchId} label={`Tell me if ${initialTime || "20:00"} opens`} />
+            {fallback ? <FallbackPanel fallback={fallback} /> : null}
+          </div>
         ) : (
           slots
             .filter((slot) => slot.available)

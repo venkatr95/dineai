@@ -10,8 +10,8 @@ import { PlaceFacts } from "@/components/place-facts";
 import { CategoryTabs, PageControls, useFoodBrowse } from "@/components/list-pager";
 import { WebsiteLine } from "@/components/website-line";
 import type { Intent, Restaurant, ScoreBreakdown, Slot } from "@dineai/types";
-import { ReservationChannelPicker } from "@/components/reservation-assistant";
-import { ApiError, api } from "@/lib/api";
+import { FallbackPanel, ReservationChannelPicker } from "@/components/reservation-assistant";
+import { ApiError, api, type TableFallback } from "@/lib/api";
 import { Spinner } from "@/components/spinner";
 
 interface Card {
@@ -336,6 +336,7 @@ export function SearchExperience({ initialQuery = "" }: { initialQuery?: string 
           card={reserve}
           date={result.intent.date}
           partySize={result.intent.partySize ?? 2}
+          requestedTime={result.intent.time}
           searchId={result.searchId}
           onClose={() => setReserve(null)}
         />
@@ -383,12 +384,14 @@ function ReserveDialog({
   card,
   date,
   partySize,
+  requestedTime,
   searchId,
   onClose,
 }: {
   card: Card;
   date: string | null;
   partySize: number;
+  requestedTime: string | null;
   searchId: string;
   onClose: () => void;
 }) {
@@ -397,8 +400,35 @@ function ReserveDialog({
   const [party, setParty] = useState(partySize);
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [fallback, setFallback] = useState<TableFallback | null>(null);
   const [bookingId, setBookingId] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const missedTime = requestedTime && !card.slots.some((slot) => slot.available && slot.time === requestedTime);
+
+  useEffect(() => {
+    if (!missedTime || !date) return;
+    let active = true;
+    api<{ fallback: TableFallback | null }>("/api/reservation-fallback", {
+      method: "POST",
+      body: JSON.stringify({
+        restaurantId: card.restaurant.id,
+        date: when,
+        time: requestedTime,
+        partySize: party,
+        occasion: notes,
+        searchId,
+      }),
+    })
+      .then((result) => {
+        if (active) setFallback(result.fallback);
+      })
+      .catch(() => {
+        if (active) setFallback(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [missedTime, date, card.restaurant.id, when, requestedTime, party, notes, searchId]);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -412,6 +442,7 @@ function ReserveDialog({
       setBookingId(result.booking.id);
     } catch (reason) {
       setError(reason instanceof ApiError ? reason.message : "Could not reserve.");
+      if (reason instanceof ApiError && reason.fallback) setFallback(reason.fallback);
     } finally {
       setPending(false);
     }
@@ -461,9 +492,25 @@ function ReserveDialog({
                 time={time}
                 partySize={party}
                 occasion={notes}
+                searchId={searchId}
                 onBookOnline={() => submit(new Event("submit") as unknown as React.FormEvent)}
               />
             </div>
+            {missedTime ? <p className="text-sm text-muted">{requestedTime} is not open here.</p> : null}
+            {fallback ? (
+              <FallbackPanel
+                fallback={fallback}
+                origin={{
+                  restaurantId: card.restaurant.id,
+                  restaurantName: card.restaurant.name,
+                  date: when,
+                  time: requestedTime || time,
+                  partySize: party,
+                  occasion: notes,
+                  searchId,
+                }}
+              />
+            ) : null}
             {pending ? <p className="mt-2 text-sm text-muted">Holding the table…</p> : null}
           </div>
         )}

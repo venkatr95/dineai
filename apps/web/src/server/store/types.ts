@@ -23,6 +23,7 @@ import type {
   PartnerStaff,
   Redemption,
   ReservationRequest,
+  SlotWatch,
   RestaurantContact,
   Review,
   SearchRecord,
@@ -106,6 +107,11 @@ export interface Store {
   getReservationRequest(id: string): Promise<ReservationRequest | null>;
   listReservationRequests(filter?: { userId?: string; restaurantId?: string }): Promise<ReservationRequest[]>;
   deleteReservationRequest(id: string): Promise<void>;
+  addSlotWatch(watch: SlotWatch): Promise<void>;
+  updateSlotWatch(id: string, patch: Partial<SlotWatch>): Promise<void>;
+  getSlotWatch(id: string): Promise<SlotWatch | null>;
+  listSlotWatches(filter?: { userId?: string; restaurantId?: string }): Promise<SlotWatch[]>;
+  deleteSlotWatch(id: string): Promise<void>;
   listDeals(filter?: { restaurantId?: string }): Promise<Deal[]>;
   getDeal(id: string): Promise<Deal | null>;
   saveDeal(deal: Deal): Promise<void>;
