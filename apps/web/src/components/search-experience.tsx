@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { QUICK_PROMPTS, placeCategory, priceLabel } from "@dineai/config";
-import { MARIENPLATZ, REFINEMENT_CHIPS, applyRefinement } from "@dineai/utils";
+import { MARIENPLATZ, REFINEMENT_CHIPS, applyRefinement, speechLocale } from "@dineai/utils";
 import { CategoryBadge } from "@/components/category-badge";
 import { reservationPolicyOf } from "@dineai/utils";
 import { PlaceFacts } from "@/components/place-facts";
@@ -114,13 +114,22 @@ export function SearchExperience({ initialQuery = "" }: { initialQuery?: string 
       return;
     }
     const rec = new Speech();
-    rec.lang = "en-GB";
+    rec.lang = speechLocale(i18n.language);
     rec.onresult = (event) => {
       const text = event.results[0]?.[0]?.transcript ?? "";
+      if (!text.trim()) {
+        setError("No words came through. You can still type the night you want.");
+        return;
+      }
       setQuery(text);
       void run(text);
     };
-    rec.start();
+    rec.onerror = () => setError("Could not hear that. You can still type the night you want.");
+    try {
+      rec.start();
+    } catch {
+      setError("Speech capture did not start. You can still type the night you want.");
+    }
   }
 
   return (
@@ -566,4 +575,5 @@ interface SpeechRec {
   lang: string;
   start: () => void;
   onresult: (event: { results: { 0?: { 0?: { transcript: string } } } }) => void;
+  onerror: () => void;
 }

@@ -11,8 +11,8 @@ export default function PricingPage() {
       <h1 className="serif mt-3 text-5xl text-plum">The concierge stays free while we learn the city.</h1>
       <p className="mt-4 text-lg text-muted">
         Search, match, and booking are open during launch. Plus is €{PLUS_PRICE_EUR.toFixed(2)} a month when the free-search
-        limit is switched on: {FREE_SEARCHES_PER_MONTH} concierge searches a month on the free plan, unlimited searches and the
-        travel planner on Plus.
+        limit is switched on: {FREE_SEARCHES_PER_MONTH} concierge searches a month on the free plan, unlimited searches, the
+        travel planner, and menu photo scanning on Plus.
       </p>
       <div className="mt-8 grid gap-4 sm:grid-cols-2">
         <article className="rounded-[28px] border border-line bg-white p-6">
@@ -31,6 +31,7 @@ export default function PricingPage() {
           <ul className="mt-4 space-y-2 text-sm">
             <li>Unlimited concierge searches once limits are on</li>
             <li>Multi-night travel planner</li>
+            <li>Menu photo scanner when the free-search cap is on</li>
             <li>Referral credit toward the first months</li>
           </ul>
           <Link href="/signup" className="mt-6 inline-block rounded-full bg-coral px-5 py-3 text-white">

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { placeCategory } from "@dineai/config";
-import { addDays, applyRefinement, easterSunday, generateSlots, haversineKm, isOpenAt, MARIENPLATZ, paginate, placeStatus, publicHoliday, reservationNote, reservationPolicyOf, reservationTemplateMessage, SPECIAL_REQUEST_MARK, tablePathOf, weekdayOf } from "./index";
+import { addDays, applyRefinement, easterSunday, generateSlots, haversineKm, isOpenAt, MARIENPLATZ, menuLinesFromOcr, paginate, placeStatus, plusFeatureAccess, publicHoliday, reservationNote, reservationPolicyOf, reservationTemplateMessage, SPECIAL_REQUEST_MARK, speechLocale, tablePathOf, weekdayOf } from "./index";
 import type { OpeningHours } from "@dineai/types";
 
 const hours: OpeningHours = {
@@ -181,5 +181,48 @@ describe("lists", () => {
     expect(placeCategory({ features: ["bar", "wine"] })).toBe("bar");
     expect(placeCategory({ features: ["wine"] })).toBe("restaurant");
     expect(placeCategory({ category: "restaurant", features: ["cafe"] })).toBe("restaurant");
+  });
+});
+
+describe("speech locale", () => {
+  it("maps the app languages and keeps an unknown language in English", () => {
+    expect(speechLocale("de")).toBe("de-DE");
+    expect(speechLocale("en-US")).toBe("en-GB");
+    expect(speechLocale("zh-Hans")).toBe("zh-CN");
+    expect(speechLocale("")).toBe("en-GB");
+    expect(speechLocale("ja")).toBe("en-GB");
+  });
+});
+
+describe("menu lines", () => {
+  it("keeps dish names and drops prices, headings, and duplicates", () => {
+    const lines = menuLinesFromOcr(
+      ["STARTERS", "12", "• Burrata, tomato, basil    14", "Walnut tart ........ 9,50", "Comté soufflé €11", "Comté soufflé €11", "Hauptgerichte"].join("\n"),
+    );
+    expect(lines).toEqual(["Burrata, tomato, basil", "Walnut tart", "Comté soufflé"]);
+  });
+
+  it("leaves a number that belongs to the dish", () => {
+    expect(menuLinesFromOcr("12-hour brisket")).toEqual(["12-hour brisket"]);
+  });
+});
+
+describe("plus feature access", () => {
+  const flags = [
+    { key: "menu_scanner", enabled: true },
+    { key: "premium_limits", enabled: false },
+  ];
+
+  it("stays open until the free-search cap is on", () => {
+    expect(plusFeatureAccess(flags, "free", "menu_scanner")).toEqual({ ok: true });
+    expect(plusFeatureAccess([{ key: "premium_limits", enabled: true }], "plus", "menu_scanner")).toEqual({ ok: true });
+  });
+
+  it("asks for Plus or stops when the flag is off", () => {
+    expect(plusFeatureAccess([{ key: "menu_scanner", enabled: true }, { key: "premium_limits", enabled: true }], "free", "menu_scanner")).toEqual({
+      ok: false,
+      reason: "plus",
+    });
+    expect(plusFeatureAccess([{ key: "menu_scanner", enabled: false }], "plus", "menu_scanner")).toEqual({ ok: false, reason: "disabled" });
   });
 });

@@ -134,6 +134,21 @@ describe("groups, passport, and planner", () => {
     expect(advised.picks.map((row) => row.dish)).toContain("Comté soufflé");
     expect(advised.picks.find((row) => row.dish === "Comté soufflé")?.why).toContain("No dietary conflict");
   });
+
+  it("keeps pasted lines when the scanner is off and asks Plus to scan once the cap is on", async () => {
+    const store = createMemoryStore();
+    const ada = await guest(store, "ada-scan@example.com");
+    await store.setFlag("premium_limits", true);
+    await expect(adviseMenu(store, ada, { text: "Comté soufflé €11", source: "scan" })).rejects.toMatchObject({ code: "upgrade_required" });
+    const pasted = await adviseMenu(store, ada, { text: "Comté soufflé" });
+    expect(pasted.picks.map((row) => row.dish)).toContain("Comté soufflé");
+    await store.updateUser(ada.id, { plan: "plus" });
+    const scanned = await adviseMenu(store, ada, { text: "DESSERTS\nComté soufflé €11", source: "scan" });
+    expect(scanned.picks.map((row) => row.dish)).toEqual(["Comté soufflé"]);
+    await store.setFlag("menu_scanner", false);
+    await expect(adviseMenu(store, ada, { text: "Comté soufflé", source: "scan" })).rejects.toMatchObject({ code: "disabled" });
+    expect((await adviseMenu(store, ada, { text: "Comté soufflé" })).picks.map((row) => row.dish)).toContain("Comté soufflé");
+  });
 });
 
 describe("connected send", () => {

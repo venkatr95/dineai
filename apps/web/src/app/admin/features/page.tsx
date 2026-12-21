@@ -12,7 +12,7 @@ export default async function FeaturesPage() {
       <section>
         <h1 className="serif text-5xl text-plum">Features</h1>
         <p className="mt-3 max-w-2xl text-sm text-muted">
-          These switches control concierge limits, voice search, travel planning, referrals, dining offers, and the optional language model. Ranking still uses the weights below.
+          These switches control concierge limits, voice search, the menu scanner, travel planning, referrals, dining offers, and the optional language model. Ranking still uses the weights below.
         </p>
       </section>
       <section>

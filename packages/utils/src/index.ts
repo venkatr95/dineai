@@ -568,6 +568,73 @@ export function generateSlots(input: {
   return slots;
 }
 
+export interface FeatureSwitch {
+  key: string;
+  enabled: boolean;
+}
+
+export function featureEnabled(flags: FeatureSwitch[], key: string, whenMissing: boolean): boolean {
+  const row = flags.find((flag) => flag.key === key);
+  return row ? row.enabled : whenMissing;
+}
+
+/** The feature flag can turn a tool off. Plus is required only after premium_limits is on. */
+export function plusFeatureAccess(
+  flags: FeatureSwitch[],
+  plan: string,
+  featureKey: string,
+): { ok: true } | { ok: false; reason: "disabled" | "plus" } {
+  if (!featureEnabled(flags, featureKey, true)) return { ok: false, reason: "disabled" };
+  if (featureEnabled(flags, "premium_limits", false) && plan !== "plus") return { ok: false, reason: "plus" };
+  return { ok: true };
+}
+
+const SPEECH_LOCALES: Record<string, string> = {
+  en: "en-GB",
+  de: "de-DE",
+  es: "es-ES",
+  fr: "fr-FR",
+  zh: "zh-CN",
+  hi: "hi-IN",
+};
+
+export function speechLocale(language: string): string {
+  const base = language.trim().toLowerCase().split("-")[0] || "en";
+  return SPEECH_LOCALES[base] ?? "en-GB";
+}
+
+const MENU_HEADINGS =
+  /^(starters?|appetizers?|mains?|main courses?|entrees?|entrées?|desserts?|drinks?|beverages?|wines?|sides?|soups?|salads?|vorspeisen|vorspeise|hauptgerichte|hauptgang|nachspeisen|nachspeise|getränke|getranke|suppen|salate|beilagen|speisekarte|menu|menü)$/i;
+
+const MENU_PRICE =
+  /(?:(?:\s|\.{2,}|[·•])+(?:€|eur|\$)?\s*|(?:€|\$)\s*)\d{1,4}(?:[.,]\d{1,2}|[.,][-–—])?\s*(?:€|eur)?\s*$/i;
+
+const MENU_BULLET = /^(?:[-–—*•·]|\d{1,2}[.)])\s+/;
+
+/** Turn OCR text into dish lines. Prices, headings, and blank rows are dropped. Nothing is added. */
+export function menuLinesFromOcr(raw: string): string[] {
+  const seen = new Set<string>();
+  const lines: string[] = [];
+  for (const part of raw.split(/\n+/)) {
+    const line = part
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(MENU_BULLET, "")
+      .replace(MENU_PRICE, "")
+      .replace(/[.\s·•]{2,}$/g, "")
+      .trim();
+    if (line.length < 3 || line.length > 160) continue;
+    if (MENU_HEADINGS.test(line)) continue;
+    if (!/[A-Za-zÀ-ÿ]/.test(line)) continue;
+    const key = line.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    lines.push(line);
+    if (lines.length >= 40) break;
+  }
+  return lines;
+}
+
 export function nearestSlots(slots: Slot[], time: string | null, windowMinutes: number): Slot[] {
   const open = slots.filter((slot) => slot.available);
   if (!time) return open.slice(0, 4);

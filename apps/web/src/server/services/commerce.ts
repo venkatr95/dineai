@@ -344,7 +344,13 @@ export async function membershipSummary(store: Store, actor: Actor | null) {
     redemptions: redemptions.length,
     recordedSavingsEur,
     entitlements: account.plan === "plus"
-      ? ["Member dining offers", "Loyalty points on redeemed visits", "Unlimited concierge searches when the free cap is on"]
+      ? [
+          "Member dining offers",
+          "Loyalty points on redeemed visits",
+          "Unlimited concierge searches when the free cap is on",
+          "Multi-night travel planner",
+          "Menu photo scanner when the free cap is on",
+        ]
       : ["Public discovery", "Table booking", "Member offers stay locked until Plus is active"],
   };
 }

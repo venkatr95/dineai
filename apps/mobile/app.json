@@ -15,7 +15,9 @@
       "bundleIdentifier": "app.dineai.mobile",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "DineAI uses your location to rank restaurants that are actually nearby.",
-        "NSMicrophoneUsageDescription": "Dictate a dining request with the keyboard microphone.",
+        "NSMicrophoneUsageDescription": "DineAI uses the microphone so you can speak a dining request.",
+        "NSSpeechRecognitionUsageDescription": "DineAI turns what you say into a search on this phone.",
+        "NSCameraUsageDescription": "DineAI uses the camera to read a menu. The photo stays on this phone.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },
@@ -24,7 +26,7 @@
       "adaptiveIcon": {
         "backgroundColor": "#321B35"
       },
-      "permissions": ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "POST_NOTIFICATIONS"]
+      "permissions": ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "POST_NOTIFICATIONS", "RECORD_AUDIO", "CAMERA"]
     },
     "plugins": [
       "expo-secure-store",
@@ -38,6 +40,21 @@
         "expo-notifications",
         {
           "color": "#321B35"
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "DineAI uses the microphone so you can speak a dining request.",
+          "speechRecognitionPermission": "DineAI turns what you say into a search on this phone.",
+          "androidSpeechServicePackages": ["com.google.android.googlequicksearchbox"]
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "DineAI reads a menu photo you choose. The photo stays on this phone.",
+          "cameraPermission": "DineAI uses the camera to read a menu. The photo stays on this phone."
         }
       ],
       [

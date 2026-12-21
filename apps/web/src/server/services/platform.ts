@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { parseIntentHeuristic, runRecommendationPipeline } from "@dineai/ai";
 import { MUNICH_CENTER, cuisineLabel } from "@dineai/config";
 import type { Intent, Restaurant } from "@dineai/types";
-import { haversineKm } from "@dineai/utils";
+import { haversineKm, menuLinesFromOcr, plusFeatureAccess } from "@dineai/utils";
 import type { Actor, Deal, DiningGroup, DiningGroupMember } from "../domain";
 import { appUrl } from "../env";
 import { HttpError } from "../errors";
@@ -52,19 +52,40 @@ const ALLERGENS: Record<string, RegExp> = {
   nuts: /nut|almond|walnut|peanut|pistachio|hazelnut/i,
 };
 
-export async function adviseMenu(store: Store, actor: Actor | null, input: { restaurantId?: string; text?: string; dietary?: string[] }) {
+export async function adviseMenu(
+  store: Store,
+  actor: Actor | null,
+  input: { restaurantId?: string; text?: string; dietary?: string[]; source?: string },
+) {
   const user = requireUser(actor);
+  const scanned = input.source === "scan";
+  if (scanned) {
+    const account = await store.getUser(user.id);
+    const access = plusFeatureAccess(await store.listFlags(), account?.plan ?? "free", "menu_scanner");
+    if (!access.ok) {
+      if (access.reason === "disabled") throw new HttpError(404, "disabled", "The menu scanner is turned off.");
+      throw new HttpError(402, "upgrade_required", "Scanning a menu is part of DineAI Plus.");
+    }
+  }
   const prefs = await store.getPreferences(user.id);
   const dietary = [...new Set([...(input.dietary ?? []), ...(prefs?.dietaryRequirements ?? [])])].slice(0, 8);
-  let lines = (input.text ?? "")
-    .split(/\n+/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 1 && line.length < 160);
-  if (!lines.length && input.restaurantId) {
+  let lines = scanned
+    ? menuLinesFromOcr(input.text ?? "")
+    : (input.text ?? "")
+        .split(/\n+/)
+        .map((line) => line.trim())
+        .filter((line) => line.length > 1 && line.length < 160);
+  if (!lines.length && !scanned && input.restaurantId) {
     const restaurant = await store.getRestaurant(input.restaurantId);
     lines = restaurant?.menuHighlights ?? [];
   }
-  if (!lines.length) throw new HttpError(400, "invalid", "Paste a few menu lines, or open a house that lists dishes.");
+  if (!lines.length) {
+    throw new HttpError(
+      400,
+      "invalid",
+      scanned ? "No dishes were readable in that photo. Try a closer shot, or paste the lines." : "Paste a few menu lines, or open a house that lists dishes.",
+    );
+  }
   const taste = prefs?.learned.cuisines ?? {};
   const picks: { dish: string; why: string }[] = [];
   const skipped: { dish: string; reason: string }[] = [];
@@ -82,10 +103,10 @@ export async function adviseMenu(store: Store, actor: Actor | null, input: { res
     id: newId(),
     userId: user.id,
     name: "menu_advised",
-    properties: { schema: 1, platform: "api", picks: picks.length, skipped: skipped.length },
+    properties: { schema: 1, platform: "api", picks: picks.length, skipped: skipped.length, source: scanned ? "scan" : "text" },
     createdAt: new Date().toISOString(),
   });
-  return { picks: picks.slice(0, 6), skipped: skipped.slice(0, 8), dietary };
+  return { picks: picks.slice(0, 6), skipped: skipped.slice(0, 8), dietary, lines: lines.slice(0, 40) };
 }
 
 export async function foodPassport(store: Store, actor: Actor | null) {

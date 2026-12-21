@@ -264,7 +264,12 @@ export const FEATURE_FLAGS = [
   {
     key: "voice_search",
     enabled: true,
-    description: "Microphone on the concierge composer.",
+    description: "Microphone on the concierge composer. A development build uses the phone recognizer.",
+  },
+  {
+    key: "menu_scanner",
+    enabled: true,
+    description: "Read a menu photo on the phone or in the browser. Typed lines stay available. Plus when the free-search cap is on.",
   },
   {
     key: "travel_planner",

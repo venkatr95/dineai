@@ -102,7 +102,7 @@ Group dining lives at `/app/groups`. The host shares `/g/{token}`. A friend can 
 
 The travel planner at `/app/travel` builds breakfast, lunch, and dinner for up to five cities. A city with no houses is left blank. The home screen shows the next confirmed table as an in-app countdown. That is not an operating-system widget or an iOS Live Activity. After a visit, the home screen can ask whether to remember the house. A yes adds five loyalty points once.
 
-`/app/passport` is computed from bookings and loyalty. `/app/wallet` shows the booking reference as text (`dineai:{code}`). Staff read the code. Scanning it does not redeem an offer. The menu advisor reads pasted lines, or the house highlights when the box is empty. It does not read a photo and it does not invent dishes.
+`/app/passport` is computed from bookings and loyalty. `/app/wallet` shows the booking reference as text (`dineai:{code}`). Staff read the code. Scanning it does not redeem an offer. The menu advisor reads pasted lines, or the house highlights when the box is empty. A photo scan reads the words on the phone when that build includes on-device text recognition, or in the browser when the browser can read text. Otherwise the same photo is sent once to `/api/menu/scan`, read on the server, and not stored. It does not invent dishes. Scanning is part of Plus when the `premium_limits` flag is on. Apply `supabase/migrations/20261218180000_menu_scanner.sql` before the scanner flag is stored in Supabase.
 
 Context offers appear on a match only when the published deal's membership, party, weekday, and time rules pass and the house is within 2.5 km. Concierge chips (cheaper, outdoor, Marienplatz, walking distance) re-run the same search.
 
@@ -114,7 +114,7 @@ npm run dev:mobile
 
 Set `EXPO_PUBLIC_API_URL` in `apps/mobile/.env` to the machine running the web API. A device cannot use `localhost` for your computer; use the LAN address. On Android emulator, `http://10.0.2.2:3000` reaches the host.
 
-Voice search on the web uses the browser speech recognizer. The mobile app uses `SpeechRecognition` when the runtime provides it. This Expo build does not ship a native recognizer, so Speak asks the guest to type the request. Push registration needs an EAS project id in `apps/mobile/app.json` (`extra.eas.projectId`). Until that is set, the app skips push and everything else still works. Home-screen widgets and Live Activities are not in the native target. The next-table card is in the app. A nearby visit prompt uses a foreground location check, not a background geofence. Profile holds group dining, the food passport, the wallet, and send accounts. A friend joins from Group → Open invite, or by opening `dineai://g/{token}`. That screen works without an account. OAuth for Gmail and Outlook opens in the browser, and the account list reloads when you come back.
+Voice search on the web uses the browser speech recognizer. The mobile app uses the phone's speech recognizer when the development build includes it, and prefers an on-device model when that language is installed. Expo Go opens an in-app listening page that uses the same browser recognizer. If that page cannot hear, Speak asks the guest to type the request. Push registration needs an EAS project id in `apps/mobile/app.json` (`extra.eas.projectId`). Until that is set, the app skips push and everything else still works. Home-screen widgets and Live Activities are not in the native target. The next-table card is in the app. A nearby visit prompt uses a foreground location check, not a background geofence. Profile holds group dining, the food passport, the wallet, and send accounts. A friend joins from Group → Open invite, or by opening `dineai://g/{token}`. That screen works without an account. OAuth for Gmail and Outlook opens in the browser, and the account list reloads when you come back.
 
 An account with role `admin` sees **Admin** on Profile. That screen uses the same admin APIs as the web desk: catalog search, restaurant edit, reviews, contacts, flags, bookings, offers, loyalty, people, and disputes.
 
@@ -148,7 +148,7 @@ Run `supabase/migrations/20261011120000_neotaste_commerce.sql` after the earlier
 | Offers | Deal title, restaurant, terms, and suspend. Confirmed bookings keep the terms the guest accepted |
 | Loyalty | Point adjustments and redemption reversals. Both require a reason |
 | Disputes | Resolve or reject an open dispute with a written resolution |
-| Features | Flags (`premium_limits`, `voice_search`, `travel_planner`, `referrals`, `membership_deals`, `llm_intent`, `llm_explanations`), ranking weights, and catalog sync |
+| Features | Flags (`premium_limits`, `voice_search`, `menu_scanner`, `travel_planner`, `referrals`, `membership_deals`, `llm_intent`, `llm_explanations`), ranking weights, and catalog sync |
 | Feedback | “Was this useful?” answers |
 | Audit | Admin actions such as restaurant edits, role changes, and loyalty adjustments |
 

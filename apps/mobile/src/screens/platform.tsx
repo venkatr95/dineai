@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { AppState, Linking, Pressable, Share, Text, TextInput, View } from "react-native";
+import { menuLinesFromOcr, plusFeatureAccess } from "@dineai/utils";
 import { ApiError, api } from "../api";
+import { pickMenuPhoto, readMenuPhoto } from "../menu-scan";
 import { useNav } from "../state";
 import { useTheme } from "../theme";
 import { Back, Field, Primary, Screen } from "../ui";
@@ -366,15 +368,87 @@ export function WalletScreen() {
 
 export function MenuScreen({ id }: { id?: string }) {
   const { styles, activeColors } = useTheme();
+  const nav = useNav();
   const [text, setText] = useState("");
   const [picks, setPicks] = useState<{ dish: string; why: string }[]>([]);
   const [skipped, setSkipped] = useState<{ dish: string; reason: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [upgrade, setUpgrade] = useState(false);
+
+  async function advise(nextText: string, source?: "scan") {
+    const result = await api<{ picks: typeof picks; skipped: typeof skipped }>("/api/menu/advise", {
+      method: "POST",
+      body: JSON.stringify({ restaurantId: id, text: nextText, source }),
+    });
+    setPicks(result.picks);
+    setSkipped(result.skipped);
+    setError(null);
+    setUpgrade(false);
+  }
+
+  async function scan(source: "camera" | "library") {
+    if (scanning) return;
+    setScanning(true);
+    setError(null);
+    setUpgrade(false);
+    try {
+      const [flags, me] = await Promise.all([
+        api<{ flags: { key: string; enabled: boolean }[] }>("/api/flags"),
+        api<{ user: { plan: string } | null }>("/api/auth/me"),
+      ]);
+      const access = plusFeatureAccess(flags.flags, me.user?.plan ?? "free", "menu_scanner");
+      if (!access.ok) {
+        setUpgrade(access.reason === "plus");
+        setError(access.reason === "plus" ? "Scanning a menu is part of DineAI Plus." : "The menu scanner is turned off. You can still paste the lines.");
+        return;
+      }
+      const photo = await pickMenuPhoto(source);
+      if (!photo) return;
+      let raw = "";
+      try {
+        raw = await readMenuPhoto(photo.uri);
+      } catch (error) {
+        if (!(error instanceof Error) || error.message !== "unsupported") throw error;
+      }
+      const lines = menuLinesFromOcr(raw);
+      if (lines.length) {
+        const nextText = lines.join("\n");
+        setText(nextText);
+        await advise(nextText, "scan");
+        return;
+      }
+      if (!photo.base64) {
+        setError("No dishes were readable in that photo. Try a closer shot, or paste the lines.");
+        return;
+      }
+      const result = await api<{ picks: typeof picks; skipped: typeof skipped; lines: string[] }>("/api/menu/scan", {
+        method: "POST",
+        body: JSON.stringify({ restaurantId: id, image: photo.base64 }),
+      });
+      setText(result.lines.join("\n"));
+      setPicks(result.picks);
+      setSkipped(result.skipped);
+      setError(result.lines.length ? null : "No dishes were readable in that photo. Try a closer shot, or paste the lines.");
+      setUpgrade(false);
+    } catch (reason: unknown) {
+      const code = reason instanceof Error ? reason.message : "";
+      if (code === "camera-denied") setError("Camera access is off. You can paste the menu or choose a photo.");
+      else if (code === "unsupported") setError("This install cannot read a photo yet. Paste the menu. A development build includes the scanner.");
+      else {
+        setError(reason instanceof ApiError ? reason.message : "Could not read that photo. Paste the lines.");
+        if (reason instanceof ApiError && reason.message.toLowerCase().includes("plus")) setUpgrade(true);
+      }
+    } finally {
+      setScanning(false);
+    }
+  }
+
   return (
     <Screen>
       <Back />
       <Text style={styles.h1}>What should I order?</Text>
-      <Text style={styles.note}>Paste the menu, or leave it blank to use the house highlights. Dishes that conflict with your dietary notes are skipped. Nothing is invented.</Text>
+      <Text style={styles.note}>Paste the menu, scan a photo, or leave it blank to use the house highlights. Dishes that conflict with your dietary notes are skipped. Nothing is invented.</Text>
       <TextInput
         value={text}
         onChangeText={setText}
@@ -384,21 +458,27 @@ export function MenuScreen({ id }: { id?: string }) {
         style={[styles.input, { minHeight: 120, textAlignVertical: "top" }]}
       />
       <Primary
-        label="Read the menu"
+        label={scanning ? "Reading the photo…" : "Read the menu"}
+        disabled={scanning}
         onPress={() => {
-          void api<{ picks: typeof picks; skipped: typeof skipped }>("/api/menu/advise", {
-            method: "POST",
-            body: JSON.stringify({ restaurantId: id, text }),
-          })
-            .then((result) => {
-              setPicks(result.picks);
-              setSkipped(result.skipped);
-              setError(null);
-            })
-            .catch((reason: unknown) => setError(reason instanceof ApiError ? reason.message : "Could not read that menu."));
+          void advise(text).catch((reason: unknown) => setError(reason instanceof ApiError ? reason.message : "Could not read that menu."));
         }}
       />
+      <View style={{ flexDirection: "row", gap: 12 }}>
+        <Pressable onPress={() => void scan("camera")} style={styles.ghost}>
+          <Text style={styles.ghostText}>Scan with camera</Text>
+        </Pressable>
+        <Pressable onPress={() => void scan("library")} style={styles.ghost}>
+          <Text style={styles.ghostText}>Choose a photo</Text>
+        </Pressable>
+      </View>
+      <Text style={styles.note}>The photo is read on this phone when it can. Otherwise it is sent once, read, and not stored. Dishes that are not in the picture are not added.</Text>
       {error ? <Text style={styles.error}>{error}</Text> : null}
+      {upgrade ? (
+        <Pressable onPress={() => nav.push({ name: "billing" })}>
+          <Text style={styles.link}>See DineAI Plus</Text>
+        </Pressable>
+      ) : null}
       {picks.map((pick) => (
         <Text key={pick.dish} style={styles.small}>
           {pick.dish} — {pick.why}

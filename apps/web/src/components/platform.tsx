@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { menuLinesFromOcr, plusFeatureAccess } from "@dineai/utils";
 import { ApiError, api } from "@/lib/api";
+import { detectMenuImage, menuPhotoPayload } from "@/lib/menu-image";
 
 type Connection = { provider: "gmail" | "outlook" | "whatsapp"; accountLabel: string; status: string };
 
@@ -398,6 +400,60 @@ export function MenuAdvisor({ restaurantId }: { restaurantId?: string }) {
   const [picks, setPicks] = useState<{ dish: string; why: string }[]>([]);
   const [skipped, setSkipped] = useState<{ dish: string; reason: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [upgrade, setUpgrade] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  async function advise(nextText: string, source?: "scan") {
+    const result = await api<{ picks: typeof picks; skipped: typeof skipped }>("/api/menu/advise", {
+      method: "POST",
+      body: JSON.stringify({ restaurantId, text: nextText, source }),
+    });
+    setPicks(result.picks);
+    setSkipped(result.skipped);
+    setError(null);
+    setUpgrade(false);
+  }
+
+  async function scan(file: File) {
+    setScanning(true);
+    setError(null);
+    setUpgrade(false);
+    try {
+      const [flags, me] = await Promise.all([
+        api<{ flags: { key: string; enabled: boolean }[] }>("/api/flags"),
+        api<{ user: { plan: string } | null }>("/api/auth/me"),
+      ]);
+      const access = plusFeatureAccess(flags.flags, me.user?.plan ?? "free", "menu_scanner");
+      if (!access.ok) {
+        setUpgrade(access.reason === "plus");
+        setError(access.reason === "plus" ? "Scanning a menu is part of DineAI Plus." : "The menu scanner is turned off. You can still paste the lines.");
+        return;
+      }
+      const local = menuLinesFromOcr(await detectMenuImage(file));
+      if (local.length) {
+        const nextText = local.join("\n");
+        setText(nextText);
+        await advise(nextText, "scan");
+        return;
+      }
+      const result = await api<{ picks: typeof picks; skipped: typeof skipped; lines: string[] }>("/api/menu/scan", {
+        method: "POST",
+        body: JSON.stringify({ restaurantId, image: await menuPhotoPayload(file) }),
+      });
+      setText(result.lines.join("\n"));
+      setPicks(result.picks);
+      setSkipped(result.skipped);
+      setError(result.lines.length ? null : "No dishes were readable in that photo. Try a closer shot, or paste the lines.");
+      setUpgrade(false);
+    } catch (reason: unknown) {
+      setError(reason instanceof ApiError ? reason.message : "Could not read that photo. Paste the lines.");
+      if (reason instanceof ApiError && reason.message.toLowerCase().includes("plus")) setUpgrade(true);
+    } finally {
+      setScanning(false);
+    }
+  }
+
   return (
     <div className="mt-4">
       <textarea
@@ -407,25 +463,45 @@ export function MenuAdvisor({ restaurantId }: { restaurantId?: string }) {
         placeholder="Paste menu lines, one dish per line"
         className="w-full rounded-2xl border border-line px-3 py-2 text-sm"
       />
-      <button
-        className="mt-2 rounded-full bg-plum px-4 py-2 text-sm text-white"
-        type="button"
-        onClick={() => {
-          void api<{ picks: typeof picks; skipped: typeof skipped }>("/api/menu/advise", {
-            method: "POST",
-            body: JSON.stringify({ restaurantId, text }),
-          })
-            .then((result) => {
-              setPicks(result.picks);
-              setSkipped(result.skipped);
-              setError(null);
-            })
-            .catch((reason: unknown) => setError(reason instanceof ApiError ? reason.message : "Could not read that menu."));
-        }}
-      >
-        What should I order?
-      </button>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button
+          className="rounded-full bg-plum px-4 py-2 text-sm text-white disabled:opacity-60"
+          type="button"
+          disabled={scanning}
+          onClick={() => {
+            void advise(text).catch((reason: unknown) => setError(reason instanceof ApiError ? reason.message : "Could not read that menu."));
+          }}
+        >
+          What should I order?
+        </button>
+        <button
+          className="rounded-full border border-line px-4 py-2 text-sm disabled:opacity-60"
+          type="button"
+          disabled={scanning}
+          onClick={() => fileRef.current?.click()}
+        >
+          {scanning ? "Reading the photo…" : "Scan a menu photo"}
+        </button>
+        <input
+          ref={fileRef}
+          className="sr-only"
+          type="file"
+          accept="image/*"
+          capture="environment"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) void scan(file);
+          }}
+        />
+      </div>
+      <p className="mt-2 text-sm text-muted">The photo is read here when the browser can. Otherwise it is sent once, read, and not stored. Dishes that are not in the picture are not added.</p>
       {error ? <p className="mt-2 text-sm text-coral">{error}</p> : null}
+      {upgrade ? (
+        <p className="mt-2 text-sm">
+          <Link href="/app/settings/billing" className="underline">See DineAI Plus</Link>
+        </p>
+      ) : null}
       <ul className="mt-3 space-y-2 text-sm">
         {picks.map((pick) => (
           <li key={pick.dish}>

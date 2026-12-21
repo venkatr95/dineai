@@ -47,6 +47,7 @@ import {
   tasteProfile,
   updateRankingWeights,
 } from "@/server/services/concierge";
+import { decodeMenuImage, readMenuPhotoText } from "@/server/services/menu-ocr";
 import { adviseMenu, createGroup, foodPassport, groupBoard, joinGroup, listGroups, offerWallet, sharedBoard, voteInGroup } from "@/server/services/platform";
 import {
   activateDemoPlus,
@@ -1000,6 +1001,26 @@ async function route(request: Request, path: string): Promise<Response> {
 
   if (path === "/passport" && method === "GET") return json(await foodPassport(store, actor));
   if (path === "/wallet" && method === "GET") return json(await offerWallet(store, actor));
+  if (path === "/menu/scan" && method === "POST") {
+    guard(request, "menu-scan", 12, 60 * 60 * 1000);
+    const body = (await readJson(request)) as Record<string, unknown>;
+    const bytes = decodeMenuImage(typeof body.image === "string" ? body.image : "");
+    let text = "";
+    try {
+      text = await readMenuPhotoText(bytes);
+    } catch (error) {
+      log("error", "menu.scan_failed", { error: error instanceof Error ? error.message : String(error) });
+      throw new HttpError(502, "scan_failed", "Could not read that photo. Paste the lines.");
+    }
+    return json(
+      await adviseMenu(store, actor, {
+        restaurantId: typeof body.restaurantId === "string" ? body.restaurantId : undefined,
+        text,
+        dietary: Array.isArray(body.dietary) ? body.dietary.map(String) : [],
+        source: "scan",
+      }),
+    );
+  }
   if (path === "/menu/advise" && method === "POST") {
     const body = (await readJson(request)) as Record<string, unknown>;
     return json(
@@ -1007,6 +1028,7 @@ async function route(request: Request, path: string): Promise<Response> {
         restaurantId: typeof body.restaurantId === "string" ? body.restaurantId : undefined,
         text: typeof body.text === "string" ? body.text : "",
         dietary: Array.isArray(body.dietary) ? body.dietary.map(String) : [],
+        source: body.source === "scan" ? "scan" : undefined,
       }),
     );
   }

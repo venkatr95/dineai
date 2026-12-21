@@ -97,7 +97,7 @@ export default async function RestaurantPage({
             ))}
           </ul>
         ) : (
-          <p className="mt-2 text-sm text-muted">Menu details are currently unavailable. Paste the menu below.</p>
+          <p className="mt-2 text-sm text-muted">Menu details are currently unavailable. Paste the lines below, or scan a photo.</p>
         )}
         <MenuAdvisor restaurantId={restaurant.id} />
       </section>

@@ -3,7 +3,7 @@ import { FlatList, Image, Linking, Modal, Pressable, ScrollView, Text, TextInput
 import { useTranslation } from "react-i18next";
 import { CUISINES, LAUNCH_CITY, QUICK_PROMPTS, cuisineLabel, priceLabel } from "@dineai/config";
 import { CategoryBadge, CategoryTabs, ListPager, placeKind, useFoodBrowse } from "../browse";
-import { MARIENPLATZ, REFINEMENT_CHIPS, applyRefinement, reservationNote, reservationPolicyOf } from "@dineai/utils";
+import { MARIENPLATZ, REFINEMENT_CHIPS, applyRefinement, reservationNote, reservationPolicyOf, speechLocale } from "@dineai/utils";
 import { PlaceFacts } from "../place-facts";
 import { ApiError, api, type TableFallback } from "../api";
 import { distanceKm, todayIso } from "../format";
@@ -12,7 +12,8 @@ import { loadMapbox } from "../mapbox";
 import { ExpoMapboxFallback } from "../components/ExpoMapboxFallback";
 import { FallbackPanel, ReservationChannelPicker, SlotWatchButton } from "../reservation";
 import { useNav, useSession } from "../state";
-import { captureSpeech } from "../voice";
+import { SpeechSheet } from "../speech-sheet";
+import { SPEECH_PAGE, captureSpeech } from "../voice";
 import type { Booking, Card, Restaurant, Review, SearchIntent, SearchResult, Slot } from "../types";
 import { useTheme } from "../theme";
 import { Back, Field, Ghost, Primary, Screen, Secondary, ScreenLoader, SkeletonCard, Spinner } from "../ui";
@@ -38,6 +39,7 @@ export function HomeScreen() {
   const [result, setResult] = useState<SearchResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [voiceHint, setVoiceHint] = useState<string | null>(null);
+  const [listen, setListen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [voice, setVoice] = useState(false);
   const [saved, setSaved] = useState<Record<string, boolean>>({});
@@ -169,7 +171,15 @@ export function HomeScreen() {
                     setVoiceHint(null);
                     void search(text);
                   },
-                  (message) => setVoiceHint(message),
+                  (message) => {
+                    if (message === SPEECH_PAGE) {
+                      setVoiceHint(null);
+                      setListen(true);
+                      return;
+                    }
+                    setVoiceHint(message);
+                  },
+                  speechLocale(i18n.language),
                 )
               }
             />
@@ -216,6 +226,21 @@ export function HomeScreen() {
           </Pressable>
         ))}
       </View>
+      {listen ? (
+        <SpeechSheet
+          lang={speechLocale(i18n.language)}
+          onText={(text) => {
+            setListen(false);
+            setQuery(text);
+            setVoiceHint(null);
+            void search(text);
+          }}
+          onClose={(message) => {
+            setListen(false);
+            if (message) setVoiceHint(message);
+          }}
+        />
+      ) : null}
       {voiceHint ? <Text style={styles.note}>{voiceHint}</Text> : null}
       {error ? (
         <View style={[styles.chip, styles.chipFill, { alignSelf: "stretch" }]}>
